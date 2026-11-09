@@ -39,8 +39,12 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          foreach ($dev in "video=screen-capture-recorder", "video=Unity Video Capture", "audio=virtual-audio-capturer") {
+          foreach ($dev in "audio=CABLE Output (VB-Audio Virtual Cable)", "audio=virtual-audio-capturer", "video=Unity Video Capture") {
             Write-Output "=== $dev"
-            & $env:CORNERCAM_FFMPEG -hide_banner -f dshow -i $dev -t 2 -y "probe.mkv" 2>&1 | Select-Object -Last 8
-            & $env:CORNERCAM_FFMPEG -hide_banner -i probe.mkv 2>&1 | Select-String "Stream|Duration"
+            & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow -i $dev -t 2 -y "probe.mkv" 2>&1 | Select-Object -Last 4
+            & $env:CORNERCAM_FFMPEG -hide_banner -i probe.mkv 2>&1 | Select-String "Stream"
+            Remove-Item probe.mkv -ErrorAction SilentlyContinue
           }
+          Write-Output "=== gdigrab monitor 2 only"
+          & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f gdigrab -offset_x 1024 -offset_y 0 -video_size 800x600 -i desktop -t 1 -y "m2.mkv" 2>&1 | Select-Object -Last 4
+          & $env:CORNERCAM_FFMPEG -hide_banner -i m2.mkv 2>&1 | Select-String "Stream"

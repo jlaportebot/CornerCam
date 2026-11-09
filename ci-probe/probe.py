@@ -13,14 +13,11 @@ run = subprocess.run([ffmpeg, "-hide_banner", "-list_devices", "true", "-f", "ds
 for line in run.stderr.decode("utf-8", "replace").splitlines():
     print(repr(line))
 
-from cornercam.devices import list_av_devices  # noqa: E402
-
-print("=== parsed by current code:", list_av_devices(ffmpeg))
-
-print("=== monitors (process DPI-unaware)")
-from cornercam import winutil  # noqa: E402
-
-print(winutil.virtual_screen(), winutil.list_monitors())
-ctypes.windll.shcore.SetProcessDpiAwareness(2)
-print("=== monitors (per-monitor aware)")
-print(winutil.virtual_screen(), winutil.list_monitors())
+print("=== ffmpeg DPI awareness (2 = per-monitor)")
+proc = subprocess.Popen([ffmpeg, "-hide_banner", "-f", "lavfi", "-i", "nullsrc", "-f", "null", "-"], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+time.sleep(1.5)
+handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, proc.pid)
+value = ctypes.c_int(-1)
+hr = ctypes.windll.shcore.GetProcessDpiAwareness(handle, ctypes.byref(value))
+print("hr", hr, "awareness", value.value)
+proc.kill()
