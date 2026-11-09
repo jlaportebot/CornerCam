@@ -1,0 +1,46 @@
+name: Probe (temporary)
+
+on:
+  push:
+    branches: [fix/device-and-monitor-detection]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch ffmpeg
+        shell: pwsh
+        run: |
+          $ffmpeg = ./tools/fetch_ffmpeg.ps1 | Select-Object -Last 1
+          "CORNERCAM_FFMPEG=$ffmpeg" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Probe before virtual devices
+        run: python ci-probe/probe.py
+      - name: Install virtual devices
+        shell: pwsh
+        run: ./tools/ci/install_virtual_devices.ps1 -ExtraMonitors 1
+      - name: Probe after virtual devices
+        if: always()
+        run: python ci-probe/probe.py
+      - name: Display adapters
+        if: always()
+        shell: pwsh
+        run: |
+          Get-PnpDevice -Class Display | Format-Table -AutoSize Status, FriendlyName, InstanceId
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::AllScreens | Format-Table DeviceName, Bounds, Primary -AutoSize
+      - name: Try capturing from each device
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($dev in "video=screen-capture-recorder", "video=Unity Video Capture", "audio=virtual-audio-capturer") {
+            Write-Output "=== $dev"
+            & $env:CORNERCAM_FFMPEG -hide_banner -f dshow -i $dev -t 2 -y "probe.mkv" 2>&1 | Select-Object -Last 8
+            & $env:CORNERCAM_FFMPEG -hide_banner -i probe.mkv 2>&1 | Select-String "Stream|Duration"
+          }
