@@ -21,7 +21,8 @@ class ScreenArea:
     y: int
     width: int
     height: int
-    label: str = "All screens"
+    label: str = ""
+    is_primary: bool = False
 
 
 @dataclass(frozen=True)

@@ -11,18 +11,51 @@ IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 WDA_EXCLUDEFROMCAPTURE = 0x11
 SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN = 76, 77, 78, 79
+SM_CMONITORS = 80
+PROCESS_PER_MONITOR_DPI_AWARE = 2
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
 
 def set_dpi_aware() -> None:
-    """Make Windows report physical pixels so screen coordinates match gdigrab."""
+    """Make Windows report physical pixels so screen coordinates match gdigrab.
+
+    Must run before the first window is created. The bundled ffmpeg.exe carries a
+    per-monitor DPI-aware manifest, so both processes use the same pixel grid on
+    scaled (125%, 150%...) and mixed-DPI multi-monitor setups.
+    """
     if not IS_WINDOWS:
         return
     import ctypes
 
     try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        ctypes.windll.shcore.SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE)
     except (OSError, AttributeError):
         ctypes.windll.user32.SetProcessDPIAware()
+
+
+def process_dpi_awareness(pid: int) -> int | None:
+    """0 unaware, 1 system aware, 2 per-monitor aware; None if it cannot be read."""
+    if not IS_WINDOWS:
+        return None
+    import ctypes
+
+    handle = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return None
+    try:
+        value = ctypes.c_int(-1)
+        result = ctypes.windll.shcore.GetProcessDpiAwareness(handle, ctypes.byref(value))
+        return value.value if result == 0 else None
+    finally:
+        ctypes.windll.kernel32.CloseHandle(handle)
+
+
+def monitor_count() -> int:
+    if not IS_WINDOWS:
+        return 0
+    import ctypes
+
+    return ctypes.windll.user32.GetSystemMetrics(SM_CMONITORS)
 
 
 def exclude_window_from_capture(hwnd: int) -> bool:
@@ -44,7 +77,7 @@ def virtual_screen() -> ScreenArea | None:
     metric = ctypes.windll.user32.GetSystemMetrics
     x, y = metric(SM_XVIRTUALSCREEN), metric(SM_YVIRTUALSCREEN)
     width, height = metric(SM_CXVIRTUALSCREEN), metric(SM_CYVIRTUALSCREEN)
-    return ScreenArea(x, y, width, height, "All screens")
+    return ScreenArea(x, y, width, height)
 
 
 def list_monitors() -> list[ScreenArea]:
@@ -57,8 +90,7 @@ def list_monitors() -> list[ScreenArea]:
 
     def on_monitor(_monitor, _dc, rect, _data):
         r = rect.contents
-        label = f"Screen {len(found) + 1} ({r.right - r.left}x{r.bottom - r.top})"
-        found.append(ScreenArea(r.left, r.top, r.right - r.left, r.bottom - r.top, label))
+        found.append(ScreenArea(r.left, r.top, r.right - r.left, r.bottom - r.top))
         return True
 
     callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)

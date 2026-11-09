@@ -35,16 +35,33 @@ jobs:
           Get-PnpDevice -Class Display | Format-Table -AutoSize Status, FriendlyName, InstanceId
           Add-Type -AssemblyName System.Windows.Forms
           [System.Windows.Forms.Screen]::AllScreens | Format-Table DeviceName, Bounds, Primary -AutoSize
-      - name: Try capturing from each device
+      - name: Audio endpoints
+        if: always()
+        shell: pwsh
+        run: Get-PnpDevice -Class AudioEndpoint,MEDIA | Format-Table -AutoSize Status, Class, FriendlyName
+      - name: Open the VB-CABLE mic with several ffmpeg versions
         if: always()
         shell: pwsh
         run: |
-          foreach ($dev in "audio=CABLE Output (VB-Audio Virtual Cable)", "audio=virtual-audio-capturer", "video=Unity Video Capture") {
-            Write-Output "=== $dev"
-            & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow -i $dev -t 2 -y "probe.mkv" 2>&1 | Select-Object -Last 4
-            & $env:CORNERCAM_FFMPEG -hide_banner -i probe.mkv 2>&1 | Select-String "Stream"
-            Remove-Item probe.mkv -ErrorAction SilentlyContinue
+          python -m pip download imageio-ffmpeg==0.6.0 --platform win_amd64 --only-binary=:all: --no-deps -d old71 -q
+          python -m pip download imageio-ffmpeg==0.4.9 --platform win_amd64 --only-binary=:all: --no-deps -d old42 -q
+          Expand-Archive (Get-ChildItem old71/*.whl).FullName -DestinationPath old71/x -Force
+          Expand-Archive (Get-ChildItem old42/*.whl).FullName -DestinationPath old42/x -Force
+          $builds = @{ "9.0.2" = $env:CORNERCAM_FFMPEG; "7.1" = (Get-ChildItem old71/x -Recurse -Filter *.exe)[0].FullName; "4.2.2" = (Get-ChildItem old42/x -Recurse -Filter *.exe)[0].FullName }
+          $alt = "@device_cm_{33D9A762-90C8-11D0-BD43-00A0C911CE86}\wave_{98C22941-3F2B-492D-927C-3C355A18B295}"
+          foreach ($v in $builds.Keys) {
+            foreach ($dev in "audio=CABLE Output (VB-Audio Virtual Cable)", "audio=$alt") {
+              Write-Output "=== ffmpeg $v  $dev"
+              & $builds[$v] -hide_banner -loglevel verbose -f dshow -i $dev -t 2 -y "a.mkv" 2>&1 | Select-String -Pattern "dshow|in#0|pin|Could|Error|Stream" | Select-Object -First 25
+              & $builds[$v] -hide_banner -i a.mkv 2>&1 | Select-String "Duration|Audio:"
+              Remove-Item a.mkv -ErrorAction SilentlyContinue
+            }
           }
-          Write-Output "=== gdigrab monitor 2 only"
+          Write-Output "=== list_options 9.0.2"
+          & $env:CORNERCAM_FFMPEG -hide_banner -list_options true -f dshow -i "audio=CABLE Output (VB-Audio Virtual Cable)" 2>&1 | Select-Object -First 30
+      - name: gdigrab monitor 2 only
+        if: always()
+        shell: pwsh
+        run: |
           & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f gdigrab -offset_x 1024 -offset_y 0 -video_size 800x600 -i desktop -t 1 -y "m2.mkv" 2>&1 | Select-Object -Last 4
           & $env:CORNERCAM_FFMPEG -hide_banner -i m2.mkv 2>&1 | Select-String "Stream"
