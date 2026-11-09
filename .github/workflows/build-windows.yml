@@ -1,0 +1,74 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build CornerCam.exe and installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller and fetch ffmpeg
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          $ffmpeg = ./tools/fetch_ffmpeg.ps1 | Select-Object -Last 1
+          "CORNERCAM_FFMPEG_EXE=$ffmpeg" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build the executable
+        run: pyinstaller --clean --noconfirm CornerCam.spec
+
+      # The windowed exe has no console, so the exit code is the smoke-test signal.
+      - name: Smoke-test the executable
+        shell: pwsh
+        run: |
+          $size = (Get-Item dist/CornerCam.exe).Length
+          if ($size -lt 20MB) { throw "CornerCam.exe is only $size bytes: ffmpeg is not bundled" }
+          $run = Start-Process -FilePath dist/CornerCam.exe -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "smoke test exited with code $($run.ExitCode)" }
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          $version = python -c "import cornercam; print(cornercam.__version__)"
+          & $iscc "/DAppVersion=$version" installer/CornerCam.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Install silently, smoke-test the installed app, uninstall
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist/CornerCam-Setup-*.exe).FullName
+          $target = Join-Path $env:RUNNER_TEMP "CornerCamInstall"
+          $install = Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/TASKS=", "/DIR=$target" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "installer exited with $($install.ExitCode)" }
+          $app = Join-Path $target "CornerCam.exe"
+          if (-not (Test-Path $app)) { throw "installer did not place CornerCam.exe" }
+          $run = Start-Process $app -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "installed app smoke test exited with $($run.ExitCode)" }
+          $uninstall = Start-Process (Join-Path $target "unins000.exe") -ArgumentList "/VERYSILENT" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "uninstaller exited with $($uninstall.ExitCode)" }
+
+      - name: Upload the build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CornerCam-windows-x64
+          path: |
+            dist/CornerCam.exe
+            dist/CornerCam-Setup-*.exe
+          if-no-files-found: error

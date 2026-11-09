@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-linux:
+    name: Lint and test (Linux, Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip ruff
+
+      - name: Lint
+        run: ruff check . && ruff format --check .
+
+      - name: Run the test suite
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ffmpeg python3-tk
+          xvfb-run -a python -m unittest discover -s tests -t . -v
+
+  test-windows:
+    name: Test with real screen capture (Windows, Python 3.12)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the bundled-style ffmpeg
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          $ffmpeg = ./tools/fetch_ffmpeg.ps1 | Select-Object -Last 1
+          "CORNERCAM_FFMPEG=$ffmpeg" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Run the test suite
+        run: python -m unittest discover -s tests -t . -v

@@ -1,0 +1,14 @@
+[project]
+name = "cornercam"
+version = "1.0.0"
+description = "Screen recorder with a face-cam corner overlay and microphone audio for Windows."
+requires-python = ">=3.9"
+license = { text = "MIT" }
+
+[tool.ruff]
+line-length = 140
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "RUF"]
+ignore = ["RUF012", "RUF005"]
