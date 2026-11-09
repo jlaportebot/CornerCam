@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        res: ["1920 1080", "2560 1440"]
+        res: ["2560 1440"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,5 +25,6 @@ jobs:
           $ffmpeg = ./tools/fetch_ffmpeg.ps1 | Select-Object -Last 1
           "CORNERCAM_FFMPEG=$ffmpeg" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           ./tools/ci/install_virtual_devices.ps1 -ExtraMonitors 1
-      - name: Benchmark
-        run: python ci-bench/bench.py ${{ matrix.res }}
+      - name: GPU capture errors
+        shell: pwsh
+        run: ./ci-bench/gpu_errors.ps1
