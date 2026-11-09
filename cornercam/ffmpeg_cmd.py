@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from .model import Corner, RecordingConfig
+from .model import AudioFormat, Corner, Device, RecordingConfig
 
 MIN_CAMERA_PERCENT = 8
 MAX_CAMERA_PERCENT = 45
 PREVIEW_WIDTH = 640
 CRF = "23"
 AUDIO_BITRATE = "160k"
+AUDIO_BUFFER_MS = "50"
 
 
 class InputBackend(Protocol):
@@ -18,9 +19,25 @@ class InputBackend(Protocol):
 
     def screen_args(self, config: RecordingConfig) -> list[str]: ...
 
-    def camera_args(self, name: str, config: RecordingConfig) -> list[str]: ...
+    def camera_args(self, device: Device, config: RecordingConfig) -> list[str]: ...
 
-    def microphone_args(self, name: str) -> list[str]: ...
+    def microphone_args(self, device: Device, audio_format: AudioFormat | None) -> list[str]: ...
+
+
+def device_number_args(kind: str, device: Device) -> list[str]:
+    return [f"-{kind}_device_number", str(device.number)] if device.number else []
+
+
+def audio_format_args(audio_format: AudioFormat | None) -> list[str]:
+    """Explicit formats: some drivers report no default format, and then ffmpeg
+    fails with "Could not find output pin from audio only capture device"."""
+    if audio_format is None:
+        return []
+    return [
+        "-sample_rate", str(audio_format.rate),
+        "-sample_size", str(audio_format.bits),
+        "-channels", str(audio_format.channels),
+    ]  # fmt: skip
 
 
 class WindowsBackend:
@@ -32,16 +49,18 @@ class WindowsBackend:
             "-video_size", f"{area.width}x{area.height}", "-i", "desktop",
         ]  # fmt: skip
 
-    def camera_args(self, name: str, config: RecordingConfig) -> list[str]:
+    def camera_args(self, device: Device, config: RecordingConfig) -> list[str]:
         return [
             "-f", "dshow", "-rtbufsize", "256M", "-thread_queue_size", "512",
-            "-use_wallclock_as_timestamps", "1", "-i", f"video={name}",
+            "-use_wallclock_as_timestamps", "1", *device_number_args("video", device),
+            "-i", f"video={device.name}",
         ]  # fmt: skip
 
-    def microphone_args(self, name: str) -> list[str]:
+    def microphone_args(self, device: Device, audio_format: AudioFormat | None) -> list[str]:
         return [
-            "-f", "dshow", "-thread_queue_size", "512",
-            "-use_wallclock_as_timestamps", "1", "-i", f"audio={name}",
+            "-f", "dshow", "-thread_queue_size", "512", "-audio_buffer_size", AUDIO_BUFFER_MS,
+            "-use_wallclock_as_timestamps", "1", *audio_format_args(audio_format),
+            *device_number_args("audio", device), "-i", f"audio={device.name}",
         ]  # fmt: skip
 
 
@@ -91,7 +110,7 @@ def build_inputs(config: RecordingConfig, backend: InputBackend, with_audio: boo
         index += 1
     audio_index = None
     if with_audio and config.microphone is not None:
-        args += backend.microphone_args(config.microphone)
+        args += backend.microphone_args(config.microphone, config.microphone_format)
         audio_index = index
     return args, has_camera, audio_index
 

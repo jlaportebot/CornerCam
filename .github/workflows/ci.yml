@@ -37,7 +37,7 @@ jobs:
           xvfb-run -a python -m unittest discover -s tests -t . -v
 
   test-windows:
-    name: Test with real screen capture (Windows, Python 3.12)
+    name: Test on Windows with a webcam, microphone and 2 monitors (Python 3.12)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +52,14 @@ jobs:
           python -m pip install --upgrade pip
           $ffmpeg = ./tools/fetch_ffmpeg.ps1 | Select-Object -Last 1
           "CORNERCAM_FFMPEG=$ffmpeg" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Add a virtual webcam, microphone and second monitor
+        shell: pwsh
+        run: |
+          ./tools/ci/install_virtual_devices.ps1 -ExtraMonitors 1
+          "CORNERCAM_VIRTUAL_DEVICES=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CORNERCAM_EXPECT_MONITORS=2" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CORNERCAM_EXPECT_DPI_AWARE=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Run the test suite
         run: python -m unittest discover -s tests -t . -v

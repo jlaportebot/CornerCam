@@ -9,9 +9,18 @@ from dataclasses import asdict, dataclass, fields
 from .model import Corner
 
 
-def settings_path() -> str:
+def app_data_dir() -> str:
     base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
-    return os.path.join(base, "CornerCam", "settings.json")
+    return os.path.join(base, "CornerCam")
+
+
+def settings_path() -> str:
+    return os.path.join(app_data_dir(), "settings.json")
+
+
+def device_scan_log_path() -> str:
+    """Raw ffmpeg device listing from the last scan, for troubleshooting."""
+    return os.path.join(app_data_dir(), "device-scan.log")
 
 
 def default_output_dir() -> str:

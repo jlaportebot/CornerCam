@@ -40,6 +40,20 @@ jobs:
           $run = Start-Process -FilePath dist/CornerCam.exe -ArgumentList "--smoke-test" -Wait -PassThru
           if ($run.ExitCode -ne 0) { throw "smoke test exited with code $($run.ExitCode)" }
 
+      - name: Add a virtual webcam, microphone and second monitor
+        shell: pwsh
+        run: ./tools/ci/install_virtual_devices.ps1 -ExtraMonitors 1
+
+      # Runs the shipped exe itself: detection, DPI-aware bundled ffmpeg, a real recording.
+      - name: Self-test the executable against real devices
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path selftest | Out-Null
+          $report = Join-Path (Resolve-Path selftest) "report.json"
+          $run = Start-Process -FilePath dist/CornerCam.exe -ArgumentList "--self-test", "`"$report`"" -Wait -PassThru
+          python tools/ci/check_self_test.py $report $env:CORNERCAM_FFMPEG_EXE 2
+          if ($run.ExitCode -ne 0) { throw "self-test exited with code $($run.ExitCode)" }
+
       - name: Build the installer
         shell: pwsh
         run: |
@@ -72,3 +86,11 @@ jobs:
             dist/CornerCam.exe
             dist/CornerCam-Setup-*.exe
           if-no-files-found: error
+
+      - name: Upload the self-test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: self-test-report
+          path: selftest/
+          if-no-files-found: ignore

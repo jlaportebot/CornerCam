@@ -7,10 +7,11 @@ import shutil
 import subprocess
 import sys
 
-from .winutil import CREATE_NO_WINDOW
+from .winutil import CREATE_NO_WINDOW, process_dpi_awareness
 
 BUNDLED_NAME = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
 VERSION_TIMEOUT_SECONDS = 15
+DPI_QUERY_DELAY_SECONDS = 1.0
 
 
 class FfmpegNotFoundError(RuntimeError):
@@ -43,3 +44,19 @@ def capture_features(ffmpeg: str) -> dict[str, bool]:
         )  # fmt: skip
         outputs[flag] = run.stdout
     return {name: name in outputs[flag] for name, flag in wanted.items()}
+
+
+def ffmpeg_dpi_awareness(ffmpeg: str) -> int | None:
+    """DPI awareness of a running ffmpeg (2 = per-monitor; the bundled build is patched)."""
+    import time
+
+    command = [ffmpeg, "-hide_banner", "-loglevel", "quiet", "-f", "lavfi", "-i", "nullsrc", "-f", "null", "-"]
+    process = subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW
+    )
+    try:
+        time.sleep(DPI_QUERY_DELAY_SECONDS)
+        return process_dpi_awareness(process.pid)
+    finally:
+        process.kill()
+        process.wait()

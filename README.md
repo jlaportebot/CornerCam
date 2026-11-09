@@ -20,7 +20,9 @@ SmartScreen may warn about an unrecognised app: choose **More info, then Run any
 
 ## Use it
 
-1. Pick the **screen** (all screens or a single monitor), **camera** and **microphone**.
+1. Pick the **screen**, **camera** and **microphone**. With several monitors each one is listed
+   with its size and position (`Screen 2 - 2560x1440 (right of primary)`), plus **All screens**;
+   **Identify screens** flashes each number on its monitor.
 2. Choose which **corner** the face cam sits in, and how big it is. **Preview frame** renders
    exactly what the recording will look like.
 3. Press **Start recording** (or **F9** from any app). The window minimizes out of the way.
@@ -28,6 +30,15 @@ SmartScreen may warn about an unrecognised app: choose **More info, then Run any
    `Videos\CornerCam` (changeable).
 
 Camera and microphone are both optional: choose **None** for a screen-only recording.
+
+### Camera or microphone missing / won't open
+
+- Close apps that may hold the camera (Teams, Zoom, the Camera app) and press **Refresh devices**.
+- Windows **Settings > Privacy & security > Camera / Microphone**: turn on access and
+  **Let desktop apps access your camera / microphone**. CornerCam detects when these are off
+  and offers to open the page.
+- `CornerCam.exe --self-test report.json` writes everything CornerCam detected plus the result of a
+  3-second test recording; the raw device scan is also saved to `%APPDATA%\CornerCam\device-scan.log`.
 
 ## How it works
 
@@ -45,8 +56,11 @@ python main.pyw
 ```
 
 The tests run real ffmpeg with synthetic sources (a red "camera" over a blue "screen") and
-decode the output to prove the camera lands in each corner. On Windows, CI also records the
-real desktop through gdigrab.
+decode the output to prove the camera lands in each corner. On Windows, CI installs a virtual
+webcam, a real WDM microphone driver (VB-CABLE) and a second monitor (Virtual Display Driver),
+then checks the app window lists the devices, records camera + mic + screen, and covers each
+monitor in a different colour to prove each screen choice records exactly that monitor. The
+built `.exe` runs `--self-test` against the same devices before it is packaged.
 
 Build the installer on Windows: `tools/fetch_ffmpeg.ps1`, set `CORNERCAM_FFMPEG_EXE`,
 `pyinstaller --clean --noconfirm CornerCam.spec`, then Inno Setup on `installer/CornerCam.iss`.
