@@ -39,26 +39,34 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-PnpDevice -Class AudioEndpoint,MEDIA | Format-Table -AutoSize Status, Class, FriendlyName
-      - name: Open the VB-CABLE mic with several ffmpeg versions
+      - name: Open the mic with explicit formats; open cameras by alt name / device number
         if: always()
         shell: pwsh
         run: |
-          python -m pip download imageio-ffmpeg==0.6.0 --platform win_amd64 --only-binary=:all: --no-deps -d old71 -q
-          python -m pip download imageio-ffmpeg==0.4.9 --platform win_amd64 --only-binary=:all: --no-deps -d old42 -q
-          Expand-Archive (Get-ChildItem old71/*.whl).FullName -DestinationPath old71/x -Force
-          Expand-Archive (Get-ChildItem old42/*.whl).FullName -DestinationPath old42/x -Force
-          $builds = @{ "9.0.2" = $env:CORNERCAM_FFMPEG; "7.1" = (Get-ChildItem old71/x -Recurse -Filter *.exe)[0].FullName; "4.2.2" = (Get-ChildItem old42/x -Recurse -Filter *.exe)[0].FullName }
-          $alt = "@device_cm_{33D9A762-90C8-11D0-BD43-00A0C911CE86}\wave_{98C22941-3F2B-492D-927C-3C355A18B295}"
-          foreach ($v in $builds.Keys) {
-            foreach ($dev in "audio=CABLE Output (VB-Audio Virtual Cable)", "audio=$alt") {
-              Write-Output "=== ffmpeg $v  $dev"
-              & $builds[$v] -hide_banner -loglevel verbose -f dshow -i $dev -t 2 -y "a.mkv" 2>&1 | Select-String -Pattern "dshow|in#0|pin|Could|Error|Stream" | Select-Object -First 25
-              & $builds[$v] -hide_banner -i a.mkv 2>&1 | Select-String "Duration|Audio:"
-              Remove-Item a.mkv -ErrorAction SilentlyContinue
-            }
+          $mic = "audio=CABLE Output (VB-Audio Virtual Cable)"
+          $variants = @(
+            @("-sample_rate", "48000", "-sample_size", "16", "-channels", "2"),
+            @("-sample_rate", "44100", "-channels", "2"),
+            @("-sample_rate", "48000", "-sample_size", "16", "-channels", "2", "-audio_buffer_size", "50"),
+            @("-sample_rate", "48000", "-sample_size", "16", "-channels", "2", "-use_wallclock_as_timestamps", "1", "-thread_queue_size", "512")
+          )
+          foreach ($opts in $variants) {
+            Write-Output "=== mic with $($opts -join ' ')"
+            & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow @opts -i $mic -t 2 -y "a.mkv" 2>&1 | Select-Object -Last 5
+            & $env:CORNERCAM_FFMPEG -hide_banner -i a.mkv 2>&1 | Select-String "Duration|Audio:"
+            Remove-Item a.mkv -ErrorAction SilentlyContinue
           }
-          Write-Output "=== list_options 9.0.2"
-          & $env:CORNERCAM_FFMPEG -hide_banner -list_options true -f dshow -i "audio=CABLE Output (VB-Audio Virtual Cable)" 2>&1 | Select-Object -First 30
+          Write-Output "=== mic via virtual-audio-capturer default"
+          & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow -i "audio=virtual-audio-capturer" -t 2 -y "b.mkv" 2>&1 | Select-Object -Last 3
+          & $env:CORNERCAM_FFMPEG -hide_banner -i b.mkv 2>&1 | Select-String "Duration|Audio:"
+          Write-Output "=== camera by alternative name"
+          & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow -i "video=@device_sw_{860BB310-5D01-11D0-BD3B-00A0C911CE86}\{5C2CD55C-92AD-4999-8666-912BD3E70010}" -t 1 -y "c.mkv" 2>&1 | Select-Object -Last 3
+          & $env:CORNERCAM_FFMPEG -hide_banner -i c.mkv 2>&1 | Select-String "Video:"
+          Write-Output "=== camera by device number"
+          & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow -video_device_number 0 -i "video=Unity Video Capture" -t 1 -y "d.mkv" 2>&1 | Select-Object -Last 3
+          & $env:CORNERCAM_FFMPEG -hide_banner -i d.mkv 2>&1 | Select-String "Video:"
+          Write-Output "=== list_options camera"
+          & $env:CORNERCAM_FFMPEG -hide_banner -list_options true -f dshow -i "video=Unity Video Capture" 2>&1 | Select-Object -First 12
       - name: gdigrab monitor 2 only
         if: always()
         shell: pwsh
