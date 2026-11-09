@@ -69,7 +69,7 @@ class CornerCamApp(tk.Tk):
         self._refresh_screens()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(50, self._after_first_paint)
-        self.after(POLL_MS, self._poll)
+        self._poll_job = self.after(POLL_MS, self._poll)
 
     def _build_vars(self) -> None:
         s = self.settings
@@ -329,7 +329,12 @@ class CornerCamApp(tk.Tk):
         self._drain_results()
         if self.recorder.is_recording:
             self.timer_var.set(format_clock(self.recorder.elapsed_seconds))
-        self.after(POLL_MS, self._poll)
+        self._poll_job = self.after(POLL_MS, self._poll)
+
+    def destroy(self) -> None:
+        """Cancel the poll timer so it cannot fire into a destroyed interpreter."""
+        self.after_cancel(self._poll_job)
+        super().destroy()
 
     def _drain_hotkey(self) -> None:
         while not self.hotkey.events.empty():
