@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        res: ["2560 1440"]
+        res: ["1920 1080", "2560 1440"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,3 +28,6 @@ jobs:
       - name: GPU capture errors
         shell: pwsh
         run: ./ci-bench/gpu_errors.ps1
+      - name: Benchmark
+        if: always()
+        run: python ci-bench/bench.py ${{ matrix.res }}

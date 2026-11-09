@@ -61,14 +61,15 @@ def monitors():
     return found
 
 
-def screen_input(method, mon, output_idx):
+def screen_input(method, mon, output_idx, scale=""):
     if method == "gdigrab":
         return ["-f", "gdigrab", "-framerate", str(FPS), "-offset_x", str(mon["x"]), "-offset_y", str(mon["y"]),
                 "-video_size", f"{mon['w']}x{mon['h']}", "-i", "desktop"]
     if method == "ddagrab":
         return ["-f", "lavfi", "-i", f"ddagrab=output_idx={output_idx}:framerate={FPS},hwdownload,format=bgra"]
     if method == "gfxcapture":
-        return ["-f", "lavfi", "-i", f"gfxcapture=hmonitor={mon['hmonitor']}:max_framerate={FPS},hwdownload,format=bgra"]
+        return ["-init_hw_device", "d3d11va=warp:,vendor_id=0x1414", "-filter_hw_device", "warp",
+                "-filter_complex", f"gfxcapture=hmonitor={mon['hmonitor']}:max_framerate={FPS},hwdownload,format=bgra{scale}[v]", "-map", "[v]"]
     raise ValueError(method)
 
 
@@ -154,20 +155,25 @@ def main():
         time.sleep(0.02)
     enc = {
         "x264 veryfast": ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"],
-        "x264 superfast": ["-c:v", "libx264", "-preset", "superfast", "-crf", "23", "-pix_fmt", "yuv420p"],
         "x264 ultrafast": ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"],
     }
     for mon_index, mon in enumerate(mons):
         name = f"{'primary' if mon['primary'] else 'virtual'} {mon['w']}x{mon['h']}"
-        for method in ("gdigrab", "ddagrab", "gfxcapture"):
-            for out_idx in ((0, 1) if method == "ddagrab" else (0,)):
+        for method in ("gdigrab", "gfxcapture"):
+            for out_idx in (0,):
                 for enc_name, enc_args in enc.items():
                     for scale in ("orig", "1080p"):
-                        vf = ["-vf", "scale=-2:1080"] if scale == "1080p" and mon["h"] > 1080 else []
+                        vf = []
+                        if scale == "1080p" and mon["h"] > 1080:
+                            vf = ["-vf", "scale=-2:1080"]
                         if scale == "1080p" and not vf:
                             continue
                         label = f"{name} {method}{out_idx if method == 'ddagrab' else ''} {enc_name} {scale}"
-                        args = screen_input(method, mon, out_idx) + vf + ["-fps_mode", "cfr", "-r", str(FPS)] + enc_args
+                        if method == "gfxcapture":
+                            args = screen_input(method, mon, out_idx, ",scale=-2:1080" if vf else "")
+                        else:
+                            args = screen_input(method, mon, out_idx) + vf
+                        args += ["-fps_mode", "cfr", "-r", str(FPS)] + enc_args
                         run(anim, label, args, f"bench_{mon_index}.mkv")
     # raw capture speed only (no encode): can the capture method itself hit 30 fps?
     for mon_index, mon in enumerate(mons):
