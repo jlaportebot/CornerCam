@@ -64,3 +64,15 @@ if ($ExtraMonitors -gt 0) {
   Write-Output "install-driver exit: $LASTEXITCODE"
   Start-Sleep -Seconds 10
 }
+
+# A fresh runner profile has the per-user camera/microphone privacy switches unset, which
+# blocks desktop apps from opening WDM microphones ("Could not set audio only options").
+# Real PCs have these set by the user; CornerCam detects and explains a Deny.
+$consent = "Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore"
+foreach ($capability in "microphone", "webcam") {
+  foreach ($key in "HKLM:\$consent\$capability", "HKCU:\$consent\$capability", "HKCU:\$consent\$capability\NonPackaged") {
+    New-Item -Path $key -Force | Out-Null
+    Set-ItemProperty -Path $key -Name Value -Value "Allow"
+  }
+}
+Write-Output "Camera and microphone access allowed for desktop apps"

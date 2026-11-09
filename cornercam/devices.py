@@ -130,13 +130,6 @@ def choose_audio_format(formats: list[AudioFormat]) -> AudioFormat | None:
     return max(formats, key=lambda f: (f.bits == PREFERRED_BITS, f.rate, f.channels in PREFERRED_CHANNELS))
 
 
-def probe_audio_format(ffmpeg: str, microphone: Device) -> AudioFormat | None:
-    """Ask the driver which formats the microphone supports and pick one."""
-    number = ["-audio_device_number", str(microphone.number)] if microphone.number else []
-    command = [ffmpeg, "-hide_banner", "-list_options", "true", "-f", "dshow", *number, "-i", f"audio={microphone.name}"]
-    return choose_audio_format(parse_audio_options(_run_ffmpeg(command)))
-
-
 def _relation(monitor: ScreenArea, primary: ScreenArea) -> str:
     if monitor.x >= primary.x + primary.width:
         return "right of primary"

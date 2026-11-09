@@ -5,7 +5,7 @@ import tempfile
 import time
 import unittest
 
-from cornercam.model import Corner, RecordingConfig
+from cornercam.model import Corner, Device, RecordingConfig
 from cornercam.recorder import Recorder, RecorderError, render_preview
 
 from .helpers import SCREEN, LavfiBackend, duration_seconds, ffmpeg_or_none, pixel_at, probe
@@ -30,7 +30,7 @@ class RecordingEndToEndTests(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
 
     def record(self, **overrides) -> str:
-        values = {"area": SCREEN, "camera": "red", "microphone": "tone", "fps": 15}
+        values = {"area": SCREEN, "camera": Device("red"), "microphone": Device("tone"), "fps": 15}
         values.update(overrides)
         recorder = Recorder(FFMPEG, LavfiBackend())
         recorder.start(RecordingConfig(**values), self.dir.name)
@@ -78,7 +78,7 @@ class RecordingEndToEndTests(unittest.TestCase):
 
     def test_preview_writes_a_png(self):
         png = os.path.join(self.dir.name, "p.png")
-        render_preview(FFMPEG, RecordingConfig(area=SCREEN, camera="red"), png, LavfiBackend())
+        render_preview(FFMPEG, RecordingConfig(area=SCREEN, camera=Device("red")), png, LavfiBackend())
         self.assertGreater(os.path.getsize(png), 0)
 
     def test_second_start_while_recording_is_rejected(self):

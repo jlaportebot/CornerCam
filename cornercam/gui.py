@@ -12,13 +12,15 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from . import APP_NAME, __version__
-from .devices import DeviceLists, list_av_devices, screen_choices
+from .devices import DeviceLists, default_screen, list_av_devices, screen_choices
 from .ffmpeg_locator import find_ffmpeg
 from .hotkey import GlobalHotkey
-from .model import Corner, RecordingConfig, ScreenArea
+from .model import Corner, Device, RecordingConfig, ScreenArea
+from .preflight import PreflightError, preflight
+from .privacy import CAMERA, open_privacy_settings
 from .recorder import Recorder, RecorderError, render_preview
-from .settings import Settings, load_settings, save_settings
-from .theme import BG, MUTED, apply_theme
+from .settings import Settings, device_scan_log_path, load_settings, save_settings
+from .theme import ACCENT, BG, MUTED, apply_theme
 from .winutil import exclude_window_from_capture, set_dpi_aware
 
 NONE_LABEL = "None"
@@ -26,6 +28,12 @@ POLL_MS = 100
 FPS_CHOICES = (24, 30, 60)
 HEIGHT_CHOICES = {"Original": 0, "1080p": 1080, "720p": 720}
 PREVIEW_CANVAS = (480, 270)
+IDENTIFY_MS = 2500
+IDENTIFY_SIZE = 240
+NO_DEVICE_HINT = (
+    "If your laptop camera or microphone is missing: close apps that may be using it (Teams, Zoom, Camera), "
+    "check Settings > Privacy & security > Camera / Microphone, then press Refresh devices."
+)
 CORNER_LABELS = {
     Corner.TOP_LEFT: "Top left",
     Corner.TOP_RIGHT: "Top right",
@@ -42,7 +50,6 @@ def format_clock(seconds: float) -> str:
 class CornerCamApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        set_dpi_aware()
         self.title(f"{APP_NAME} {__version__}")
         self.resizable(False, False)
         apply_theme(self)
@@ -54,6 +61,8 @@ class CornerCamApp(tk.Tk):
         self.busy = False
         self.areas: list[ScreenArea] = []
         self.devices = DeviceLists()
+        self.camera_choices: dict[str, Device] = {}
+        self.mic_choices: dict[str, Device] = {}
         self.preview_image: tk.PhotoImage | None = None
         self._build_vars()
         self._build_layout()
@@ -103,7 +112,10 @@ class CornerCamApp(tk.Tk):
         self.screen_box = self._combo(frame, "Screen", self.screen_var, 0)
         self.camera_box = self._combo(frame, "Camera", self.camera_var, 1)
         self.mic_box = self._combo(frame, "Microphone", self.mic_var, 2)
-        ttk.Button(frame, text="Refresh devices", command=self._refresh_devices).grid(row=3, column=1, sticky="e", pady=(6, 0))
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=3, column=1, sticky="e", pady=(6, 0))
+        ttk.Button(buttons, text="Identify screens", command=self._identify_screens).grid(row=0, column=0, padx=(0, 6))
+        ttk.Button(buttons, text="Refresh devices", command=self._refresh_devices).grid(row=0, column=1)
         return frame
 
     def _build_camera_box(self, parent) -> ttk.LabelFrame:
@@ -183,19 +195,50 @@ class CornerCamApp(tk.Tk):
         labels = [a.label for a in self.areas]
         self.screen_box["values"] = labels
         if self.screen_var.get() not in labels:
-            self.screen_var.set(labels[0])
+            self.screen_var.set(default_screen(self.areas).label)
+
+    def _monitor_areas(self) -> list[ScreenArea]:
+        return [area for area in self.areas if area.label.startswith("Screen ")]
+
+    def _identify_screens(self) -> None:
+        """Flash each monitor's number on that monitor, matching the Screen N labels."""
+        self._refresh_screens()
+        for number, area in enumerate(self._monitor_areas(), start=1):
+            badge = tk.Toplevel(self)
+            badge.overrideredirect(True)
+            badge.attributes("-topmost", True)
+            x = area.x + (area.width - IDENTIFY_SIZE) // 2
+            y = area.y + (area.height - IDENTIFY_SIZE) // 2
+            badge.geometry(f"{IDENTIFY_SIZE}x{IDENTIFY_SIZE}+{x}+{y}")
+            tk.Label(badge, text=str(number), font=("Segoe UI", 110, "bold"), bg=ACCENT, fg="white").pack(expand=True, fill="both")
+            self.after(IDENTIFY_MS, badge.destroy)
 
     def _refresh_devices(self) -> None:
         self._refresh_screens()
-        threading.Thread(target=lambda: self.results.put(("devices", list_av_devices(self.ffmpeg))), daemon=True).start()
+        self.status_var.set("Looking for cameras and microphones...")
+        threading.Thread(target=self._scan_worker, daemon=True).start()
+
+    def _scan_worker(self) -> None:
+        devices = list_av_devices(self.ffmpeg)
+        try:
+            os.makedirs(os.path.dirname(device_scan_log_path()), exist_ok=True)
+            with open(device_scan_log_path(), "w", encoding="utf-8") as log:
+                log.write(devices.raw_output)
+        except OSError:
+            pass  # the log is a troubleshooting aid only; the scan result still counts
+        self.results.put(("devices", devices))
 
     def _apply_devices(self, devices: DeviceLists) -> None:
         self.devices = devices
-        self.camera_box["values"] = [NONE_LABEL, *devices.cameras]
-        self.mic_box["values"] = [NONE_LABEL, *devices.microphones]
-        self._pick_default(self.camera_var, devices.cameras)
-        self._pick_default(self.mic_var, devices.microphones)
-        found = f"{len(devices.cameras)} camera(s), {len(devices.microphones)} microphone(s) found."
+        self.camera_choices = {device.display_name: device for device in devices.cameras}
+        self.mic_choices = {device.display_name: device for device in devices.microphones}
+        self.camera_box["values"] = [NONE_LABEL, *self.camera_choices]
+        self.mic_box["values"] = [NONE_LABEL, *self.mic_choices]
+        self._pick_default(self.camera_var, list(self.camera_choices))
+        self._pick_default(self.mic_var, list(self.mic_choices))
+        found = f"Found {len(devices.cameras)} camera(s) and {len(devices.microphones)} microphone(s)."
+        if not devices.cameras or not devices.microphones:
+            found += " " + NO_DEVICE_HINT
         self.status_var.set(found)
 
     @staticmethod
@@ -218,12 +261,11 @@ class CornerCamApp(tk.Tk):
             subprocess.Popen(["xdg-open", folder])
 
     def _current_config(self) -> RecordingConfig:
-        area = next((a for a in self.areas if a.label == self.screen_var.get()), self.areas[0])
-        camera, mic = self.camera_var.get(), self.mic_var.get()
+        area = next((a for a in self.areas if a.label == self.screen_var.get()), default_screen(self.areas))
         return RecordingConfig(
             area=area,
-            camera=None if camera == NONE_LABEL else camera,
-            microphone=None if mic == NONE_LABEL else mic,
+            camera=self.camera_choices.get(self.camera_var.get()),
+            microphone=self.mic_choices.get(self.mic_var.get()),
             corner=Corner(self.corner_var.get()),
             camera_percent=int(self.size_var.get()),
             fps=int(self.fps_var.get()),
@@ -234,7 +276,7 @@ class CornerCamApp(tk.Tk):
     def _save_settings(self) -> None:
         config = self._current_config()
         save_settings(Settings(
-            camera=config.camera or "", microphone=config.microphone or "", screen=config.area.label,
+            camera=self.camera_var.get(), microphone=self.mic_var.get(), screen=config.area.label,
             corner=config.corner.value, camera_percent=config.camera_percent, fps=config.fps,
             output_height=config.output_height, mirror_camera=config.mirror_camera,
             minimize_on_record=self.minimize_var.get(), output_dir=self.dir_var.get(),
@@ -249,12 +291,15 @@ class CornerCamApp(tk.Tk):
             threading.Thread(target=self._stop_worker, daemon=True).start()
             return
         self._save_settings()
-        self.status_var.set("Starting...")
+        self.status_var.set("Checking camera and microphone...")
         threading.Thread(target=self._start_worker, args=(self._current_config(), self.dir_var.get()), daemon=True).start()
 
     def _start_worker(self, config: RecordingConfig, folder: str) -> None:
         try:
-            self.results.put(("started", self.recorder.start(config, folder)))
+            checked = preflight(self.ffmpeg, config)
+            self.results.put(("started", self.recorder.start(checked, folder)))
+        except PreflightError as error:
+            self.results.put(("device_error", (str(error), error.capability)))
         except RecorderError as error:
             self.results.put(("error", str(error)))
 
@@ -312,12 +357,23 @@ class CornerCamApp(tk.Tk):
         self.deiconify()
         self.status_var.set(f"Saved: {path}")
 
-    def _on_error(self, message: str) -> None:
+    def _on_error_state(self) -> None:
         self.busy = False
         self.record_button.configure(text="Start recording  (F9)")
         self.deiconify()
-        self.status_var.set("Something went wrong.")
+        self.status_var.set("Something went wrong. Pick another device or None, then try again.")
+
+    def _on_error(self, message: str) -> None:
+        self._on_error_state()
         messagebox.showerror(APP_NAME, message[-1200:])
+
+    def _on_device_error(self, payload: tuple[str, str]) -> None:
+        message, capability = payload
+        self._on_error_state()
+        kind = "camera" if capability == CAMERA else "microphone"
+        question = f"{message[-1200:]}\n\nOpen the Windows {kind} privacy settings now?"
+        if messagebox.askyesno(APP_NAME, question, icon="warning"):
+            open_privacy_settings(capability)
 
     def _on_preview(self, path: str) -> None:
         self.preview_image = tk.PhotoImage(file=path)
@@ -338,5 +394,6 @@ class CornerCamApp(tk.Tk):
 
 
 def main() -> int:
+    set_dpi_aware()
     CornerCamApp().mainloop()
     return 0

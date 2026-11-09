@@ -6,7 +6,7 @@ import re
 import subprocess
 
 from cornercam.ffmpeg_locator import FfmpegNotFoundError, find_ffmpeg
-from cornercam.model import RecordingConfig, ScreenArea
+from cornercam.model import AudioFormat, Device, RecordingConfig, ScreenArea
 
 SCREEN = ScreenArea(0, 0, 640, 360, "Test screen")
 
@@ -22,11 +22,12 @@ class LavfiBackend:
         size = f"{config.area.width}x{config.area.height}"
         return ["-re", "-f", "lavfi", "-i", f"color=c=blue:size={size}:rate={config.fps}"]
 
-    def camera_args(self, name: str, config: RecordingConfig) -> list[str]:
-        return ["-re", "-f", "lavfi", "-i", f"color=c={name}:size=320x240:rate={config.fps}"]
+    def camera_args(self, device: Device, config: RecordingConfig) -> list[str]:
+        return ["-re", "-f", "lavfi", "-i", f"color=c={device.name}:size=320x240:rate={config.fps}"]
 
-    def microphone_args(self, name: str) -> list[str]:
-        return ["-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100"]
+    def microphone_args(self, device: Device, audio_format: AudioFormat | None) -> list[str]:
+        rate = audio_format.rate if audio_format else 44100
+        return ["-re", "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate={rate}"]
 
 
 def ffmpeg_or_none() -> str | None:

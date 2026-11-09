@@ -8,13 +8,13 @@ from cornercam.ffmpeg_cmd import (
     output_size,
     overlay_position,
 )
-from cornercam.model import Corner, RecordingConfig, ScreenArea
+from cornercam.model import AudioFormat, Corner, Device, RecordingConfig, ScreenArea
 
 AREA = ScreenArea(-1920, 0, 3840, 1080, "All screens")
 
 
 def make_config(**overrides) -> RecordingConfig:
-    values = {"area": AREA, "camera": "Logitech C920", "microphone": "Headset Mic"}
+    values = {"area": AREA, "camera": Device("Logitech C920"), "microphone": Device("Headset Mic")}
     values.update(overrides)
     return RecordingConfig(**values)
 
@@ -57,6 +57,26 @@ class RecordCommandTests(unittest.TestCase):
         self.assertIn("video=Logitech C920", command)
         self.assertIn("audio=Headset Mic", command)
         self.assertEqual(command[-1], "out.mkv")
+
+    def test_second_identically_named_device_is_picked_by_number(self):
+        command = self.build(camera=Device("USB Camera", 1), microphone=Device("USB Audio", 2))
+        self.assertEqual(command[command.index("-video_device_number") + 1], "1")
+        self.assertEqual(command[command.index("-audio_device_number") + 1], "2")
+
+    def test_first_device_needs_no_number(self):
+        command = self.build()
+        self.assertNotIn("-video_device_number", command)
+        self.assertNotIn("-audio_device_number", command)
+
+    def test_explicit_microphone_format_goes_before_the_audio_input(self):
+        command = self.build(microphone_format=AudioFormat(2, 16, 48000))
+        rate = command.index("-sample_rate")
+        self.assertEqual(command[rate + 1], "48000")
+        self.assertEqual(command[command.index("-channels") + 1], "2")
+        self.assertLess(rate, command.index("audio=Headset Mic"))
+
+    def test_default_microphone_format_adds_no_options(self):
+        self.assertNotIn("-sample_rate", self.build())
 
     def test_screen_geometry_is_passed_to_gdigrab(self):
         command = self.build()

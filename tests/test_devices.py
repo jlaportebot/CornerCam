@@ -28,7 +28,7 @@ Error opening input file dummy.
 
 # ffmpeg 5-6 style (dshow prefix) with a typical laptop: a PnP webcam and a mic array.
 FFMPEG_6_LAPTOP = r"""[dshow @ 000001] "Integrated Webcam" (video)
-[dshow @ 000001]   Alternative name "@device_pnp_\\?\usb#vid_0c45&pid_6a10&mi_00#6&1a2b&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global"
+[dshow @ 000001]   Alternative name "@device_pnp_\\?\usb#vid_0c45&pid_6a10&mi_00#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global"
 [dshow @ 000001] "Microphone Array (Realtek(R) Audio)" (audio)
 [dshow @ 000001]   Alternative name "@device_cm_{33D9A762-90C8-11D0-BD43-00A0C911CE86}\wave_{1}"
 [dshow @ 000001] "Elgato Cam Link" (video, audio)
@@ -55,10 +55,11 @@ class ParseDshowTests(unittest.TestCase):
         self.assertEqual(names(result.cameras), ["screen-capture-recorder", "Unity Video Capture"])
         self.assertEqual(names(result.microphones), ["CABLE Output (VB-Audio Virtual Cable)", "virtual-audio-capturer"])
 
-    def test_devices_are_opened_by_their_unique_alternative_name(self):
+    def test_devices_are_opened_by_friendly_name(self):
+        # ffmpeg 7.1/9.0 reject the "@device_cm_..." alternative name for audio devices
+        # (verified on a Windows runner), so the friendly name is what gets opened.
         mic = parse_dshow_listing(FFMPEG_9_REAL_OUTPUT).microphones[0]
-        self.assertTrue(mic.ffmpeg_id.startswith("@device_cm_{33D9A762"))
-        self.assertEqual(mic.label, "CABLE Output (VB-Audio Virtual Cable)")
+        self.assertEqual((mic.name, mic.number), ("CABLE Output (VB-Audio Virtual Cable)", 0))
 
     def test_none_type_is_classified_by_directshow_category(self):
         result = parse_dshow_listing(FFMPEG_9_NONE_TYPE)
@@ -84,7 +85,7 @@ class ParseDshowTests(unittest.TestCase):
         result = parse_dshow_listing(FFMPEG_9_REAL_OUTPUT + FFMPEG_6_LAPTOP)
         self.assertFalse(any(name.startswith("@device") for name in names(result.cameras + result.microphones)))
 
-    def test_two_identical_webcams_get_distinct_labels_and_ids(self):
+    def test_two_identical_webcams_get_distinct_labels_and_device_numbers(self):
         twin = r"""[in#0 @ 1] "USB Camera" (video)
 [in#0 @ 1]   Alternative name "@device_pnp_\\?\usb#a"
 [in#0 @ 1] "USB Camera" (video)
@@ -92,11 +93,13 @@ class ParseDshowTests(unittest.TestCase):
 """
         cameras = parse_dshow_listing(twin).cameras
         self.assertEqual([c.label for c in cameras], ["USB Camera", "USB Camera (2)"])
-        self.assertNotEqual(cameras[0].ffmpeg_id, cameras[1].ffmpeg_id)
+        self.assertEqual([c.number for c in cameras], [0, 1])
 
-    def test_device_without_alternative_name_is_opened_by_friendly_name(self):
-        cameras = parse_dshow_listing('[in#0 @ 1] "Plain Cam" (video)\n').cameras
-        self.assertEqual(cameras[0].ffmpeg_id, "Plain Cam")
+    def test_device_numbers_count_per_category(self):
+        both = '[in#0 @ 1] "Cam Link" (video, audio)\n[in#0 @ 1] "Cam Link" (audio)\n'
+        result = parse_dshow_listing(both)
+        self.assertEqual([c.number for c in result.cameras], [0])
+        self.assertEqual([m.number for m in result.microphones], [0, 1])
 
 
 class DescribeScreensTests(unittest.TestCase):
