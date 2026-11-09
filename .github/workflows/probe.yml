@@ -39,37 +39,45 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-PnpDevice -Class AudioEndpoint,MEDIA | Format-Table -AutoSize Status, Class, FriendlyName
-      - name: Open the mic with explicit formats; open cameras by alt name / device number
+      - name: Privacy consent store, then allow and retry the WDM mic
         if: always()
         shell: pwsh
         run: |
-          $mic = "audio=CABLE Output (VB-Audio Virtual Cable)"
-          $variants = @(
-            @("-sample_rate", "48000", "-sample_size", "16", "-channels", "2"),
-            @("-sample_rate", "44100", "-channels", "2"),
-            @("-sample_rate", "48000", "-sample_size", "16", "-channels", "2", "-audio_buffer_size", "50"),
-            @("-sample_rate", "48000", "-sample_size", "16", "-channels", "2", "-use_wallclock_as_timestamps", "1", "-thread_queue_size", "512")
-          )
-          foreach ($opts in $variants) {
-            Write-Output "=== mic with $($opts -join ' ')"
-            & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow @opts -i $mic -t 2 -y "a.mkv" 2>&1 | Select-Object -Last 5
-            & $env:CORNERCAM_FFMPEG -hide_banner -i a.mkv 2>&1 | Select-String "Duration|Audio:"
-            Remove-Item a.mkv -ErrorAction SilentlyContinue
+          $base = "Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore"
+          foreach ($cap in "microphone", "webcam") {
+            foreach ($root in "HKLM:", "HKCU:") {
+              foreach ($sub in "", "\NonPackaged") {
+                $key = "$root\$base\$cap$sub"
+                $val = (Get-ItemProperty -Path $key -Name Value -ErrorAction SilentlyContinue).Value
+                Write-Output "$key = $val"
+              }
+            }
           }
-          Write-Output "=== mic via virtual-audio-capturer default"
-          & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow -i "audio=virtual-audio-capturer" -t 2 -y "b.mkv" 2>&1 | Select-Object -Last 3
-          & $env:CORNERCAM_FFMPEG -hide_banner -i b.mkv 2>&1 | Select-String "Duration|Audio:"
-          Write-Output "=== camera by alternative name"
-          & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow -i "video=@device_sw_{860BB310-5D01-11D0-BD3B-00A0C911CE86}\{5C2CD55C-92AD-4999-8666-912BD3E70010}" -t 1 -y "c.mkv" 2>&1 | Select-Object -Last 3
-          & $env:CORNERCAM_FFMPEG -hide_banner -i c.mkv 2>&1 | Select-String "Video:"
-          Write-Output "=== camera by device number"
-          & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow -video_device_number 0 -i "video=Unity Video Capture" -t 1 -y "d.mkv" 2>&1 | Select-Object -Last 3
-          & $env:CORNERCAM_FFMPEG -hide_banner -i d.mkv 2>&1 | Select-String "Video:"
-          Write-Output "=== list_options camera"
-          & $env:CORNERCAM_FFMPEG -hide_banner -list_options true -f dshow -i "video=Unity Video Capture" 2>&1 | Select-Object -First 12
-      - name: gdigrab monitor 2 only
-        if: always()
-        shell: pwsh
-        run: |
-          & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f gdigrab -offset_x 1024 -offset_y 0 -video_size 800x600 -i desktop -t 1 -y "m2.mkv" 2>&1 | Select-Object -Last 4
-          & $env:CORNERCAM_FFMPEG -hide_banner -i m2.mkv 2>&1 | Select-String "Stream"
+          $mic = "audio=CABLE Output (VB-Audio Virtual Cable)"
+          Write-Output "=== BEFORE allow (default)"
+          & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow -i $mic -t 2 -y "a.mkv" 2>&1 | Select-Object -Last 2
+          foreach ($cap in "microphone", "webcam") {
+            foreach ($root in "HKLM:", "HKCU:") {
+              foreach ($sub in "", "\NonPackaged") {
+                $key = "$root\$base\$cap$sub"
+                New-Item -Path $key -Force | Out-Null
+                Set-ItemProperty -Path $key -Name Value -Value "Allow"
+              }
+            }
+          }
+          Write-Output "=== AFTER allow (default)"
+          & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow -i $mic -t 2 -y "a.mkv" 2>&1 | Select-Object -Last 3
+          & $env:CORNERCAM_FFMPEG -hide_banner -i a.mkv 2>&1 | Select-String "Duration|Audio:"
+          Remove-Item a.mkv -ErrorAction SilentlyContinue
+          Write-Output "=== AFTER allow (explicit 48000/16/2)"
+          & $env:CORNERCAM_FFMPEG -hide_banner -loglevel warning -f dshow -sample_rate 48000 -sample_size 16 -channels 2 -i $mic -t 2 -y "a.mkv" 2>&1 | Select-Object -Last 3
+          & $env:CORNERCAM_FFMPEG -hide_banner -i a.mkv 2>&1 | Select-String "Duration|Audio:"
+          Write-Output "=== ffmpeg 4.2.2 AFTER allow"
+          python -m pip download imageio-ffmpeg==0.4.9 --platform win_amd64 --only-binary=:all: --no-deps -d old42 -q
+          Expand-Archive (Get-ChildItem old42/*.whl).FullName -DestinationPath old42/x -Force
+          $old = (Get-ChildItem old42/x -Recurse -Filter *.exe)[0].FullName
+          & $old -hide_banner -loglevel warning -f dshow -i $mic -t 2 -y "o.mkv" 2>&1 | Select-Object -Last 3
+          & $old -hide_banner -i o.mkv 2>&1 | Select-String "Duration|Audio:"
+          Write-Output "=== audio endpoint devices"
+          Get-CimInstance Win32_SoundDevice | Format-Table Name, Status
+          Get-Service Audiosrv | Format-Table Name, Status

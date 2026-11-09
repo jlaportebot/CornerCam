@@ -26,10 +26,36 @@ class ScreenArea:
 
 
 @dataclass(frozen=True)
+class Device:
+    """A DirectShow capture device.
+
+    ffmpeg opens devices by friendly name; ``number`` picks between devices that
+    share a name (two identical USB webcams). Unique "alternative" moniker names
+    are not used because ffmpeg rejects them for audio devices (verified on 7.1/9.0).
+    """
+
+    name: str
+    number: int = 0
+    label: str = ""
+
+    @property
+    def display_name(self) -> str:
+        return self.label or self.name
+
+
+@dataclass(frozen=True)
+class AudioFormat:
+    channels: int
+    bits: int
+    rate: int
+
+
+@dataclass(frozen=True)
 class RecordingConfig:
     area: ScreenArea
-    camera: str | None = None
-    microphone: str | None = None
+    camera: Device | None = None
+    microphone: Device | None = None
+    microphone_format: AudioFormat | None = None
     corner: Corner = Corner.BOTTOM_RIGHT
     camera_percent: int = 22
     fps: int = 30

@@ -6,24 +6,19 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 
-from .model import ScreenArea
+from .model import AudioFormat, Device, ScreenArea
 from .winutil import CREATE_NO_WINDOW, list_monitors, virtual_screen
 
 LIST_TIMEOUT_SECONDS = 20
+PREFERRED_RATES = (48000, 44100)
+PREFERRED_BITS = 16
+PREFERRED_CHANNELS = (2, 1)
 VIDEO_CATEGORY = "{860BB310-5D01-11D0-BD3B-00A0C911CE86}"
 AUDIO_CATEGORY = "{33D9A762-90C8-11D0-BD43-00A0C911CE86}"
 _DEVICE_LINE = re.compile(r'^(?:\[[^\]]*\]\s*)?"(?P<name>[^"]+)"\s*(?:\((?P<kinds>[^)]*)\))?\s*$')
 _ALTERNATIVE = re.compile(r'Alternative name\s+"(?P<alt>[^"]+)"')
 _SECTION = re.compile(r"DirectShow (?P<kind>video|audio) devices")
-
-
-@dataclass(frozen=True)
-class Device:
-    """A capture device. ``ffmpeg_id`` is what ffmpeg is told to open."""
-
-    name: str
-    ffmpeg_id: str
-    label: str
+_AUDIO_OPTION = re.compile(r"ch=\s*(?P<channels>\d+),\s*bits=\s*(?P<bits>\d+),\s*rate=\s*(?P<rate>\d+)")
 
 
 @dataclass
@@ -90,16 +85,14 @@ def _group(entries: list[_Entry], raw: str) -> DeviceLists:
 
 
 def _append_unique(devices: list[Device], entry: _Entry) -> None:
-    ffmpeg_id = entry.alternative or entry.name
-    if any(device.ffmpeg_id == ffmpeg_id for device in devices):
-        return
-    same_name = sum(1 for device in devices if device.name == entry.name)
-    label = entry.name if same_name == 0 else f"{entry.name} ({same_name + 1})"
-    devices.append(Device(entry.name, ffmpeg_id, label))
+    """Same-named devices are told apart by ffmpeg's ``-*_device_number``."""
+    number = sum(1 for device in devices if device.name == entry.name)
+    label = entry.name if number == 0 else f"{entry.name} ({number + 1})"
+    devices.append(Device(entry.name, number, label))
 
 
-def list_av_devices(ffmpeg: str) -> DeviceLists:
-    command = [ffmpeg, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"]
+def _run_ffmpeg(command: list[str]) -> str:
+    """Run a short ffmpeg query and return its log (stderr)."""
     try:
         run = subprocess.run(
             command, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -107,8 +100,41 @@ def list_av_devices(ffmpeg: str) -> DeviceLists:
             creationflags=CREATE_NO_WINDOW, check=False,
         )  # fmt: skip
     except (OSError, subprocess.TimeoutExpired) as error:
-        return DeviceLists(raw_output=f"device listing failed: {error!r}")
-    return parse_dshow_listing(run.stderr)
+        return f"ffmpeg query failed: {error!r}"
+    return run.stderr
+
+
+def list_av_devices(ffmpeg: str) -> DeviceLists:
+    return parse_dshow_listing(_run_ffmpeg([ffmpeg, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"]))
+
+
+def parse_audio_options(text: str) -> list[AudioFormat]:
+    """Formats from `ffmpeg -list_options true -f dshow -i audio=NAME`."""
+    found: list[AudioFormat] = []
+    for match in _AUDIO_OPTION.finditer(text):
+        audio_format = AudioFormat(int(match.group("channels")), int(match.group("bits")), int(match.group("rate")))
+        if audio_format not in found:
+            found.append(audio_format)
+    return found
+
+
+def choose_audio_format(formats: list[AudioFormat]) -> AudioFormat | None:
+    """Prefer 48 kHz then 44.1 kHz, 16-bit, stereo then mono; else the best rate on offer."""
+    for rate in PREFERRED_RATES:
+        for channels in PREFERRED_CHANNELS:
+            wanted = AudioFormat(channels, PREFERRED_BITS, rate)
+            if wanted in formats:
+                return wanted
+    if not formats:
+        return None
+    return max(formats, key=lambda f: (f.bits == PREFERRED_BITS, f.rate, f.channels in PREFERRED_CHANNELS))
+
+
+def probe_audio_format(ffmpeg: str, microphone: Device) -> AudioFormat | None:
+    """Ask the driver which formats the microphone supports and pick one."""
+    number = ["-audio_device_number", str(microphone.number)] if microphone.number else []
+    command = [ffmpeg, "-hide_banner", "-list_options", "true", "-f", "dshow", *number, "-i", f"audio={microphone.name}"]
+    return choose_audio_format(parse_audio_options(_run_ffmpeg(command)))
 
 
 def _relation(monitor: ScreenArea, primary: ScreenArea) -> str:
