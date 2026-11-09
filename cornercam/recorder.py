@@ -76,8 +76,11 @@ class Recorder:
         return process
 
     def _drain_stderr(self, process: subprocess.Popen) -> None:
-        for raw in iter(process.stderr.readline, b""):
-            self._log.append(raw.decode("utf-8", errors="replace").rstrip())
+        try:
+            for raw in iter(process.stderr.readline, b""):
+                self._log.append(raw.decode("utf-8", errors="replace").rstrip())
+        except ValueError:
+            return  # the pipe was closed by stop() after ffmpeg exited
 
     def _fail_fast_if_dead(self) -> None:
         deadline = time.monotonic() + STARTUP_GRACE_SECONDS
@@ -111,6 +114,10 @@ class Recorder:
         except (OSError, subprocess.TimeoutExpired):
             process.kill()
             process.wait()
+        finally:
+            for pipe in (process.stdin, process.stderr):
+                if pipe and not pipe.closed:
+                    pipe.close()
 
     def _remux(self, mkv: str, mp4: str) -> str:
         command = build_remux_command(self._ffmpeg, mkv, mp4)
