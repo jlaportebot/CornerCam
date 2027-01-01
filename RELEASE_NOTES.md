@@ -1,26 +1,27 @@
-## CornerCam 1.1.0
+## CornerCam 1.2.0
+
+For Windows 10 and 11 (64-bit).
 
 ### Fixed
-- **Cameras and microphones were not detected.** The bundled ffmpeg (9.x) labels its device
-  list differently from older versions, and CornerCam read none of it. Detection now handles
-  every ffmpeg format and was verified against real output from a Windows machine.
-- **Devices that are listed but cannot be opened** (camera busy in Teams/Zoom, or Windows
-  privacy switches turned off) now give a clear message and a button that opens the right
-  Windows privacy page, instead of a failed recording.
-- **Microphones that reject the default audio format** now fall back to a format the
-  driver says it supports.
+- A recording that stops by itself (ffmpeg quits, disk full, device lost) is now noticed:
+  CornerCam saves what was captured and says why, instead of showing a running timer.
+- A "Save to" folder that cannot be created no longer leaves the window stuck.
+- Closing the window while a recording is starting or being saved now waits, stops and
+  saves first, so no ffmpeg process or half-written file is left behind.
+- If the MP4 conversion fails, the unfinished MP4 is removed and you are told the MKV was kept.
+- The MKV is written to disk continuously, so a crash keeps the take.
+- A damaged settings file, a missing ffmpeg and a taken F9 key now give clear messages
+  or safe defaults instead of failing silently.
+- Rendering a preview can no longer collide with starting a recording.
 
-### Multiple monitors
-- Every monitor is listed as `Screen N - WIDTHxHEIGHT (primary / left of primary / ...)`,
-  plus **All screens**. The primary monitor is selected by default.
-- **Identify screens** flashes each screen's number on that screen.
-- Recording a monitor captures exactly that monitor, including on scaled displays
-  (125%, 150%, ...) and setups where screens sit left of or above the primary
-  (the bundled ffmpeg is now per-monitor DPI aware).
+### Interface
+- Aligned sections, a size percentage, controls locked while recording, a red timer,
+  Tab and Enter keyboard use, high-DPI scaling, and a window you can widen.
+- The preview frame is shown whole.
 
 ### Downloads
-- **CornerCam-Setup-1.1.0.exe**: one-click installer (no admin rights needed).
+- **CornerCam-Setup-1.2.0.exe**: installer (no admin rights needed).
 - **CornerCam.exe**: portable, no install.
 
-Troubleshooting: `CornerCam.exe --self-test report.json` writes what was detected and the
-result of a 3-second test recording.
+The apps are not code signed, so Windows SmartScreen may warn: choose **More info**, then
+**Run anyway**. They include FFmpeg under the GPL; see `THIRD_PARTY_NOTICES.md`.

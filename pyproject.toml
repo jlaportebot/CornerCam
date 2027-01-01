@@ -1,6 +1,6 @@
 [project]
 name = "cornercam"
-version = "1.1.0"
+version = "1.2.0"
 description = "Screen recorder with a face-cam corner overlay and microphone audio for Windows."
 requires-python = ">=3.10"
 license = { text = "MIT" }

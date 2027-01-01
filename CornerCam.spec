@@ -24,7 +24,11 @@ a = Analysis(
     ["main.pyw"],
     pathex=[PROJECT_ROOT],
     binaries=[(FFMPEG_EXE, ".")],
-    datas=[],
+    datas=[
+        (os.path.join(PROJECT_ROOT, "LICENSE"), "."),
+        (os.path.join(PROJECT_ROOT, "THIRD_PARTY_NOTICES.md"), "."),
+        (os.path.join(PROJECT_ROOT, "licenses", "GPL-3.0.txt"), "licenses"),
+    ],
     hiddenimports=[],
     excludes=["matplotlib", "numpy", "pandas", "PIL", "PyQt5", "PySide2", "pytest"],
     noarchive=False,

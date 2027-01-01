@@ -1,6 +1,6 @@
 ; Inno Setup script: per-user, no admin rights, one click to install.
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.2.0"
 #endif
 
 [Setup]
@@ -30,6 +30,9 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: checkedonc
 
 [Files]
 Source: "..\dist\CornerCam.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\licenses\GPL-3.0.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\CornerCam"; Filename: "{app}\CornerCam.exe"
