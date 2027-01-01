@@ -20,7 +20,7 @@ $scr = Get-File "https://github.com/rdp/screen-capture-recorder-to-video-windows
 $p = Start-Process $scr -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" -Wait -PassThru
 Write-Output "screen-capture-recorder installer exit: $($p.ExitCode)"
 
-$unity = Get-File "https://github.com/schellingb/UnityCapture/raw/master/Install/UnityCaptureFilter64.dll" "UnityCaptureFilter64.dll"
+$unity = Get-File "https://github.com/schellingb/UnityCapture/raw/3ed54c325e0ad71afcf4f246c07e5e17b3d7f2d2/Install/UnityCaptureFilter64.dll" "UnityCaptureFilter64.dll"
 $p = Start-Process regsvr32 -ArgumentList "/s", "`"$unity`"" -Wait -PassThru
 Write-Output "Unity Capture regsvr32 exit: $($p.ExitCode)"
 
