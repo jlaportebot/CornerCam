@@ -22,7 +22,7 @@ from .privacy import CAMERA, open_privacy_settings
 from .recorder import Recorder
 from .settings import Settings, default_output_dir, load_settings, save_settings
 from .theme import apply_theme
-from .winutil import IS_WINDOWS, exclude_window_from_capture, set_dpi_aware
+from .winutil import IS_WINDOWS, exclude_window_from_capture, set_dpi_aware, set_window_icon
 
 NONE_LABEL = "None"
 POLL_MS = 100
@@ -67,6 +67,7 @@ class CornerCamApp(tk.Tk):
     def _setup(self) -> None:
         self.title(f"{APP_NAME} {__version__}")
         apply_theme(self)
+        set_window_icon(self)
         self.settings = load_settings()
         self.ffmpeg = find_ffmpeg()
         self.recorder = Recorder(self.ffmpeg)

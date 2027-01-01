@@ -25,6 +25,7 @@ a = Analysis(
     pathex=[PROJECT_ROOT],
     binaries=[(FFMPEG_EXE, ".")],
     datas=[
+        (ICON, "assets"),
         (os.path.join(PROJECT_ROOT, "LICENSE"), "."),
         (os.path.join(PROJECT_ROOT, "THIRD_PARTY_NOTICES.md"), "."),
         (os.path.join(PROJECT_ROOT, "licenses", "GPL-3.0.txt"), "licenses"),

@@ -42,6 +42,7 @@ def apply_theme(root) -> None:
         troughcolor=FIELD,
     )
     style.configure("TCombobox", arrowcolor=FG)
+    style.configure("Horizontal.TScale", background=MUTED)
     style.map(".", foreground=[("disabled", DISABLED)])
     _style_labels(style)
     _style_controls(style)

@@ -93,6 +93,8 @@ def screenshot(ffmpeg: str, window: int, destination: str) -> None:
     time.sleep(1)
     rect = wintypes.RECT()
     ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(window), DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(rect), ctypes.sizeof(rect))
+    # one pixel inside the frame, so nothing behind the window shows at its edges
+    rect.left, rect.top, rect.right, rect.bottom = rect.left + 1, rect.top + 1, rect.right - 1, rect.bottom - 1
     command = [
         ffmpeg, "-v", "error", "-y", "-f", "gdigrab", "-draw_mouse", "0",
         "-offset_x", str(rect.left), "-offset_y", str(rect.top),

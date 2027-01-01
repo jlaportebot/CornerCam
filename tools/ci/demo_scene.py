@@ -14,7 +14,9 @@ import tkinter as tk
 from cornercam.winutil import set_dpi_aware
 
 FRAME_MS = 33
-CAMERA_SIZE = (640, 480)
+# 16:9 to match Unity Capture's output, otherwise it pads the picture with black bars
+CAMERA_SIZE = (640, 360)
+DRAWING_HEIGHT = 480
 CAMERA_FPS = 30
 CAMERA_DEVICE = "Unity Video Capture"
 BACKGROUND = "#101a33"
@@ -61,16 +63,19 @@ def _face(grid_x, grid_y, t: float):
     x = width / 2 + math.sin(t * 1.3) * 60
     y = height / 2 + math.sin(t * 2.1) * 14
 
-    def ellipse(cx, cy, rx, ry, colour):
-        frame[((grid_x - cx) / rx) ** 2 + ((grid_y - cy) / ry) ** 2 <= 1] = colour
+    scale = height / DRAWING_HEIGHT
 
-    ellipse(x, y + 260, 190, 130, (6, 214, 160))
-    ellipse(x, y, 120, 145, (255, 205, 160))
-    ellipse(x, y - 105, 128, 62, (74, 48, 40))
+    def ellipse(dx, dy, rx, ry, colour):
+        cx, cy = x + dx * scale, y + dy * scale
+        frame[((grid_x - cx) / (rx * scale)) ** 2 + ((grid_y - cy) / (ry * scale)) ** 2 <= 1] = colour
+
+    ellipse(0, 260, 190, 130, (6, 214, 160))
+    ellipse(0, 0, 120, 145, (255, 205, 160))
+    ellipse(0, -105, 128, 62, (74, 48, 40))
     blink = 3 if t % 3 < 0.15 else 14
     for side in (-45, 45):
-        ellipse(x + side, y - 20, 12, blink, (35, 30, 45))
-    ellipse(x, y + 65, 38, 8 + 12 * abs(math.sin(t * 5)), (150, 55, 70))
+        ellipse(side, -20, 12, blink, (35, 30, 45))
+    ellipse(0, 65, 38, 8 + 12 * abs(math.sin(t * 5)), (150, 55, 70))
     return frame
 
 

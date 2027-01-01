@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 
@@ -31,6 +32,16 @@ def set_dpi_aware() -> None:
         ctypes.windll.shcore.SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE)
     except (OSError, AttributeError):
         ctypes.windll.user32.SetProcessDPIAware()
+
+
+def set_window_icon(window) -> None:
+    """Use the app icon (bundled into the exe) instead of Tk's feather."""
+    if not IS_WINDOWS:
+        return
+    root = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    icon = os.path.join(root, "assets", "cornercam.ico")
+    if os.path.isfile(icon):
+        window.iconbitmap(default=icon)
 
 
 def process_dpi_awareness(pid: int) -> int | None:
