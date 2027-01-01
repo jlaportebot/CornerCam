@@ -32,7 +32,7 @@ class WindowTests(unittest.TestCase):
         app = CornerCamApp()
         self.addCleanup(app.destroy)
         app.update()
-        app._apply_devices(parse_dshow_listing(LAPTOP))
+        app._on_devices(parse_dshow_listing(LAPTOP))
         self.assertEqual(list(app.camera_box["values"]), ["None", "Integrated Webcam"])
         self.assertEqual(list(app.mic_box["values"]), ["None", "Microphone Array (Realtek(R) Audio)"])
         self.assertEqual(app.camera_var.get(), "Integrated Webcam")
