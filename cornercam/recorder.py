@@ -17,6 +17,7 @@ from .ffmpeg_cmd import (
     build_record_command,
     build_remux_command,
 )
+from .ffmpeg_locator import supports_isync
 from .model import RecordingConfig
 from .winutil import CREATE_NO_WINDOW
 
@@ -87,7 +88,7 @@ class Recorder:
         except OSError as error:
             raise RecorderError(f"Cannot use the 'Save to' folder '{output_dir}': {error.strerror or error}") from error
         self._stem = stem or default_output_stem(output_dir)
-        command = build_record_command(self._ffmpeg, config, self._stem + ".mkv", self._backend)
+        command = build_record_command(self._ffmpeg, config, self._stem + ".mkv", self._backend, sync=supports_isync(self._ffmpeg))
         self._log.clear()
         self._process = self._spawn(command)
         self._started_at = time.monotonic()

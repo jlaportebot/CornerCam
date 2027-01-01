@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from .model import AudioFormat, Corner, Device, RecordingConfig
+from .model import AudioFormat, Corner, Device, RecordingConfig, VideoMode
 
 MIN_CAMERA_PERCENT = 8
 MAX_CAMERA_PERCENT = 45
@@ -12,6 +12,9 @@ PREVIEW_WIDTH = 640
 CRF = "23"
 AUDIO_BITRATE = "160k"
 AUDIO_BUFFER_MS = "50"
+MIN_SCREEN_QUEUE = 8
+SCREEN_QUEUE_BYTES = 768 * 1024 * 1024
+BYTES_PER_SCREEN_PIXEL = 4
 
 
 class InputBackend(Protocol):
@@ -40,6 +43,13 @@ def audio_format_args(audio_format: AudioFormat | None) -> list[str]:
     ]  # fmt: skip
 
 
+def camera_mode_args(mode: VideoMode | None) -> list[str]:
+    if mode is None:
+        return []
+    kind = ["-vcodec", mode.codec] if mode.codec else ["-pixel_format", mode.pixel_format]
+    return ["-video_size", f"{mode.width}x{mode.height}", "-framerate", mode.fps, *kind]
+
+
 class WindowsBackend:
     def screen_args(self, config: RecordingConfig) -> list[str]:
         area = config.area
@@ -52,8 +62,8 @@ class WindowsBackend:
     def camera_args(self, device: Device, config: RecordingConfig) -> list[str]:
         return [
             "-f", "dshow", "-rtbufsize", "256M", "-thread_queue_size", "512",
-            "-use_wallclock_as_timestamps", "1", *device_number_args("video", device),
-            "-i", f"video={device.name}",
+            "-use_wallclock_as_timestamps", "1", *camera_mode_args(config.camera_mode),
+            *device_number_args("video", device), "-i", f"video={device.name}",
         ]  # fmt: skip
 
     def microphone_args(self, device: Device, audio_format: AudioFormat | None) -> list[str]:
@@ -83,6 +93,15 @@ def camera_width(config: RecordingConfig) -> int:
     return even(output_size(config)[0] * percent / 100)
 
 
+def screen_queue_size(config: RecordingConfig) -> int:
+    """About a second of screen frames, so a slow-to-deliver input never stalls the grab.
+
+    ffmpeg's default holds only 8. The memory cap matters for 4K and multi-monitor areas.
+    """
+    frame_bytes = max(1, config.area.width * config.area.height * BYTES_PER_SCREEN_PIXEL)
+    return max(MIN_SCREEN_QUEUE, min(config.fps, SCREEN_QUEUE_BYTES // frame_bytes))
+
+
 def overlay_position(corner: Corner, margin: int) -> str:
     x = str(margin) if corner in (Corner.TOP_LEFT, Corner.BOTTOM_LEFT) else f"main_w-overlay_w-{margin}"
     y = str(margin) if corner in (Corner.TOP_LEFT, Corner.TOP_RIGHT) else f"main_h-overlay_h-{margin}"
@@ -100,25 +119,35 @@ def video_filter(config: RecordingConfig, with_camera: bool) -> str:
     return f"{screen}[bg];{camera};[bg][cam]overlay={position}:eof_action=pass[vout]"
 
 
-def build_inputs(config: RecordingConfig, backend: InputBackend, with_audio: bool = True) -> tuple[list[str], bool, int | None]:
-    """Return input args, whether a camera is present, and the audio input index."""
-    args = backend.screen_args(config)
+def build_inputs(
+    config: RecordingConfig, backend: InputBackend, with_audio: bool = True, sync: bool = False
+) -> tuple[list[str], bool, int | None]:
+    """Return input args, whether a camera is present, and the audio input index.
+
+    ffmpeg starts every input at 0, but the camera and microphone open about a second
+    after the screen, so face and voice would run ahead. All three are stamped with the
+    wall clock, and ``-isync 0`` shifts each device by its real start after the screen.
+    """
+    align = ["-isync", "0"] if sync else []
+    args = ["-thread_queue_size", str(screen_queue_size(config)), *backend.screen_args(config)]
     index = 1
     has_camera = config.camera is not None
     if has_camera:
-        args += backend.camera_args(config.camera, config)
+        args += [*align, *backend.camera_args(config.camera, config)]
         index += 1
     audio_index = None
     if with_audio and config.microphone is not None:
-        args += backend.microphone_args(config.microphone, config.microphone_format)
+        args += [*align, *backend.microphone_args(config.microphone, config.microphone_format)]
         audio_index = index
     return args, has_camera, audio_index
 
 
-def build_record_command(ffmpeg: str, config: RecordingConfig, output_path: str, backend: InputBackend | None = None) -> list[str]:
+def build_record_command(
+    ffmpeg: str, config: RecordingConfig, output_path: str, backend: InputBackend | None = None, sync: bool = False
+) -> list[str]:
     """Command that records to ``output_path`` until it receives ``q`` on stdin."""
     backend = backend or WindowsBackend()
-    inputs, has_camera, audio_index = build_inputs(config, backend)
+    inputs, has_camera, audio_index = build_inputs(config, backend, sync=sync)
     command = [ffmpeg, "-hide_banner", "-loglevel", "warning", "-y", *inputs]
     command += ["-filter_complex", video_filter(config, has_camera), "-map", "[vout]"]
     if audio_index is None:

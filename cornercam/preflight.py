@@ -12,9 +12,10 @@ import dataclasses
 import subprocess
 from collections.abc import Callable
 
+from .camera_modes import find_camera_mode
 from .devices import choose_audio_format, parse_audio_options
-from .ffmpeg_cmd import audio_format_args, device_number_args
-from .model import AudioFormat, Device, RecordingConfig
+from .ffmpeg_cmd import audio_format_args, camera_mode_args, camera_width, device_number_args
+from .model import AudioFormat, Device, RecordingConfig, VideoMode
 from .privacy import CAMERA, MICROPHONE, blocked_message, is_blocked
 from .winutil import CREATE_NO_WINDOW
 
@@ -46,9 +47,10 @@ def run_ffmpeg(command: list[str]) -> tuple[int, str]:
     return run.returncode, run.stderr
 
 
-def camera_check_command(ffmpeg: str, camera: Device) -> list[str]:
+def camera_check_command(ffmpeg: str, camera: Device, mode: VideoMode | None = None) -> list[str]:
     return [
-        ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "dshow", *device_number_args("video", camera),
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "dshow", *camera_mode_args(mode),
+        *device_number_args("video", camera),
         "-i", f"video={camera.name}", "-frames:v", "1", "-f", "null", "-",
     ]  # fmt: skip
 
@@ -87,6 +89,14 @@ def check_camera(ffmpeg: str, camera: Device, run: Runner = run_ffmpeg, read_val
         raise _failure(CAMERA, camera, log, read_value)
 
 
+def usable_camera_mode(ffmpeg: str, config: RecordingConfig, run: Runner = run_ffmpeg) -> VideoMode | None:
+    """A full-rate mode the camera really opens in, or None to leave it at its default."""
+    mode = find_camera_mode(ffmpeg, config.camera, config.fps, camera_width(config), run)
+    if mode is None or run(camera_check_command(ffmpeg, config.camera, mode))[0] != 0:
+        return None
+    return mode
+
+
 def find_microphone_format(ffmpeg: str, microphone: Device, run: Runner = run_ffmpeg, read_value=None) -> AudioFormat | None:
     """Return None if the driver's default format works, else a format that does."""
     code, log = run(microphone_check_command(ffmpeg, microphone, None))
@@ -106,6 +116,7 @@ def preflight(ffmpeg: str, config: RecordingConfig, run: Runner = run_ffmpeg, re
     """Verify the devices open; return the config with a working microphone format."""
     if config.camera is not None:
         check_camera(ffmpeg, config.camera, run, read_value)
+        config = dataclasses.replace(config, camera_mode=usable_camera_mode(ffmpeg, config, run))
     if config.microphone is None:
         return config
     audio_format = find_microphone_format(ffmpeg, config.microphone, run, read_value)

@@ -51,6 +51,17 @@ class AudioFormat:
 
 
 @dataclass(frozen=True)
+class VideoMode:
+    """One camera capture mode. ``fps`` keeps the driver's exact text ("30.0003")."""
+
+    width: int
+    height: int
+    fps: str
+    codec: str = ""
+    pixel_format: str = ""
+
+
+@dataclass(frozen=True)
 class RecordingConfig:
     area: ScreenArea
     camera: Device | None = None
@@ -62,3 +73,4 @@ class RecordingConfig:
     output_height: int = 0
     mirror_camera: bool = True
     margin_px: int = 24
+    camera_mode: VideoMode | None = None
