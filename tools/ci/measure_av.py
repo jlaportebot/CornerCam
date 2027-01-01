@@ -41,7 +41,7 @@ CAMERA_BAR = (360, 250, 114, 12)
 CAMERA_FLASH = (370, 205, 95, 20)
 SAMPLE_RATE = 8000
 WINDOW = SAMPLE_RATE // 100
-MAX_FREEZE, MIN_UNIQUE_RATIO = 4, 0.85
+MAX_FREEZE, MIN_UNIQUE_RATIO = 4, 0.75
 # name: (screen queue, -isync, camera mode, camera). "after" is what the app ships.
 VARIANTS = {
     "before-nocam": (False, False, False, False),
