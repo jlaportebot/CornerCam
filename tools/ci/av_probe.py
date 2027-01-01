@@ -74,8 +74,10 @@ def _cable_input(sounddevice) -> int:
     found = [
         (("WASAPI" not in apis[device["hostapi"]]["name"]), index)
         for index, device in enumerate(sounddevice.query_devices())
-        if "CABLE Input" in device["name"] and device["max_output_channels"]
+        if ("VB-Audio" in device["name"] or "CABLE Input" in device["name"]) and device["max_output_channels"]
     ]
+    if not found:
+        raise SystemExit(f"no virtual cable playback device among: {[d['name'] for d in sounddevice.query_devices()]}")
     return min(found)[1]
 
 

@@ -45,6 +45,7 @@ VARIANTS = {
     "before-cam": (False, False, False, True),
     "queue-only": (True, False, False, True),
     "sync-only": (False, True, False, True),
+    "nosync-cam": (True, False, True, True),
     "after-nocam": (True, True, True, False),
     "after-cam": (True, True, True, True),
 }
