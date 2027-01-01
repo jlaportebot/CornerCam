@@ -85,14 +85,19 @@ def beep() -> None:
     import numpy as np
     import sounddevice
 
+    anchor = []  # wall time of the first sample; counting samples afterwards avoids jitter
+    played = [0]
+
     def fill(outdata, frames, timing, _status):
-        starts = time.time() + (timing.outputBufferDacTime - timing.currentTime)
-        when = starts + np.arange(frames) / AUDIO_RATE
+        if not anchor:
+            anchor.append(time.time() + (timing.outputBufferDacTime - timing.currentTime))
+        when = anchor[0] + (played[0] + np.arange(frames)) / AUDIO_RATE
+        played[0] += frames
         tone = 0.5 * np.sin(2 * np.pi * BEEP_HZ * when)
         outdata[:] = np.where(when % PERIOD_SECONDS < FLASH_SECONDS, tone, 0)[:, None]
 
     device = _cable_input(sounddevice)
-    with sounddevice.OutputStream(samplerate=AUDIO_RATE, channels=2, device=device, callback=fill, latency="low"):
+    with sounddevice.OutputStream(samplerate=AUDIO_RATE, channels=2, device=device, callback=fill, latency="high"):
         while True:
             time.sleep(1)
 

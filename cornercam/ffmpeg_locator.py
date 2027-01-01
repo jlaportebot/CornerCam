@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import functools
 import os
 import shutil
 import subprocess
@@ -32,19 +31,6 @@ def find_ffmpeg() -> str:
     if on_path:
         return on_path
     raise FfmpegNotFoundError("ffmpeg was not found: it is not bundled and not on PATH")
-
-
-@functools.lru_cache(maxsize=4)
-def supports_isync(ffmpeg: str) -> bool:
-    """False for builds older than 5.1 and when ffmpeg cannot be asked."""
-    try:
-        run = subprocess.run(
-            [ffmpeg, "-hide_banner", "-h", "full"], capture_output=True, text=True, errors="replace",
-            timeout=VERSION_TIMEOUT_SECONDS, creationflags=CREATE_NO_WINDOW, check=False,
-        )  # fmt: skip
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return "-isync" in run.stdout
 
 
 def capture_features(ffmpeg: str) -> dict[str, bool]:

@@ -1,9 +1,9 @@
-"""Screen queue, camera mode choice and device clock alignment."""
+"""Screen queue and camera mode choice."""
 
 import unittest
 
 from cornercam.camera_modes import choose_camera_mode, find_camera_mode, parse_dshow_modes
-from cornercam.ffmpeg_cmd import build_preview_command, build_record_command, screen_queue_size
+from cornercam.ffmpeg_cmd import build_record_command, screen_queue_size
 from cornercam.model import Device, RecordingConfig, ScreenArea, VideoMode
 from cornercam.preflight import preflight
 
@@ -74,17 +74,6 @@ class CameraModeTests(unittest.TestCase):
         camera = command[: command.index(f"video={CAM.name}")]
         self.assertEqual(value_after(camera, "-vcodec"), "mjpeg")
         self.assertIn("640x360", camera)
-
-
-class ClockAlignmentTests(unittest.TestCase):
-    def test_camera_and_microphone_are_synced_to_the_screen(self):
-        command = build_record_command("ffmpeg", config(), "o.mkv", sync=True)
-        self.assertEqual(command.count("-isync"), 2)
-        self.assertEqual(value_after(command, "-isync"), "0")
-
-    def test_no_sync_for_old_ffmpeg_or_for_a_single_frame_preview(self):
-        self.assertNotIn("-isync", build_record_command("ffmpeg", config(), "o.mkv"))
-        self.assertNotIn("-isync", build_preview_command("ffmpeg", config(), "p.png"))
 
 
 if __name__ == "__main__":

@@ -119,35 +119,25 @@ def video_filter(config: RecordingConfig, with_camera: bool) -> str:
     return f"{screen}[bg];{camera};[bg][cam]overlay={position}:eof_action=pass[vout]"
 
 
-def build_inputs(
-    config: RecordingConfig, backend: InputBackend, with_audio: bool = True, sync: bool = False
-) -> tuple[list[str], bool, int | None]:
-    """Return input args, whether a camera is present, and the audio input index.
-
-    ffmpeg starts every input at 0, but the camera and microphone open about a second
-    after the screen, so face and voice would run ahead. All three are stamped with the
-    wall clock, and ``-isync 0`` shifts each device by its real start after the screen.
-    """
-    align = ["-isync", "0"] if sync else []
+def build_inputs(config: RecordingConfig, backend: InputBackend, with_audio: bool = True) -> tuple[list[str], bool, int | None]:
+    """Return input args, whether a camera is present, and the audio input index."""
     args = ["-thread_queue_size", str(screen_queue_size(config)), *backend.screen_args(config)]
     index = 1
     has_camera = config.camera is not None
     if has_camera:
-        args += [*align, *backend.camera_args(config.camera, config)]
+        args += backend.camera_args(config.camera, config)
         index += 1
     audio_index = None
     if with_audio and config.microphone is not None:
-        args += [*align, *backend.microphone_args(config.microphone, config.microphone_format)]
+        args += backend.microphone_args(config.microphone, config.microphone_format)
         audio_index = index
     return args, has_camera, audio_index
 
 
-def build_record_command(
-    ffmpeg: str, config: RecordingConfig, output_path: str, backend: InputBackend | None = None, sync: bool = False
-) -> list[str]:
+def build_record_command(ffmpeg: str, config: RecordingConfig, output_path: str, backend: InputBackend | None = None) -> list[str]:
     """Command that records to ``output_path`` until it receives ``q`` on stdin."""
     backend = backend or WindowsBackend()
-    inputs, has_camera, audio_index = build_inputs(config, backend, sync=sync)
+    inputs, has_camera, audio_index = build_inputs(config, backend)
     command = [ffmpeg, "-hide_banner", "-loglevel", "warning", "-y", *inputs]
     command += ["-filter_complex", video_filter(config, has_camera), "-map", "[vout]"]
     if audio_index is None:
