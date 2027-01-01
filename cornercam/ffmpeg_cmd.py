@@ -128,7 +128,8 @@ def build_record_command(ffmpeg: str, config: RecordingConfig, output_path: str,
         command += ["-c:a", "aac", "-b:a", AUDIO_BITRATE]
     command += ["-fps_mode", "cfr", "-r", str(config.fps)]
     command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", CRF, "-pix_fmt", "yuv420p"]
-    return [*command, output_path]
+    # write packets straight to disk so a crash or full disk keeps everything up to that moment
+    return [*command, "-flush_packets", "1", output_path]
 
 
 def build_preview_command(ffmpeg: str, config: RecordingConfig, output_png: str, backend: InputBackend | None = None) -> list[str]:

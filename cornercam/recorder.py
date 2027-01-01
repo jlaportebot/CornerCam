@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import threading
@@ -9,6 +10,7 @@ import time
 from collections import deque
 from datetime import datetime
 
+from .failures import explain_failure
 from .ffmpeg_cmd import (
     InputBackend,
     build_preview_command,
@@ -23,10 +25,30 @@ STOP_TIMEOUT_SECONDS = 20
 REMUX_TIMEOUT_SECONDS = 120
 PREVIEW_TIMEOUT_SECONDS = 20
 LOG_TAIL_LINES = 25
+LOG_DRAIN_SECONDS = 0.2
 
 
 class RecorderError(RuntimeError):
     pass
+
+
+def failure_message(summary: str, log: str) -> str:
+    cause = explain_failure(log)
+    return "\n\n".join(part for part in (cause, f"{summary}:\n{log}") if part)
+
+
+def _discard(path: str) -> None:
+    """Remove a useless leftover; failing to do so changes nothing for the user."""
+    with contextlib.suppress(OSError):
+        os.remove(path)
+
+
+def _close_pipes(process: subprocess.Popen) -> None:
+    for pipe in (process.stdin, process.stderr):
+        if pipe and not pipe.closed:
+            # closing stdin flushes an unsent "q", which fails if ffmpeg is already gone
+            with contextlib.suppress(OSError):
+                pipe.close()
 
 
 def default_output_stem(output_dir: str) -> str:
@@ -48,6 +70,11 @@ class Recorder:
         return self._process is not None
 
     @property
+    def has_died(self) -> bool:
+        """True when ffmpeg quit by itself while we still think we are recording."""
+        return self._process is not None and self._process.poll() is not None
+
+    @property
     def elapsed_seconds(self) -> float:
         return time.monotonic() - self._started_at if self._process else 0.0
 
@@ -55,7 +82,10 @@ class Recorder:
         """Begin recording; returns the final .mp4 path."""
         if self._process is not None:
             raise RecorderError("already recording")
-        os.makedirs(output_dir, exist_ok=True)
+        try:
+            os.makedirs(output_dir, exist_ok=True)
+        except OSError as error:
+            raise RecorderError(f"Cannot use the 'Save to' folder '{output_dir}': {error.strerror or error}") from error
         self._stem = stem or default_output_stem(output_dir)
         command = build_record_command(self._ffmpeg, config, self._stem + ".mkv", self._backend)
         self._log.clear()
@@ -86,9 +116,10 @@ class Recorder:
         deadline = time.monotonic() + STARTUP_GRACE_SECONDS
         while time.monotonic() < deadline:
             if self._process.poll() is not None:
-                self._process = None
-                time.sleep(0.2)
-                raise RecorderError("ffmpeg stopped immediately:\n" + self.log_text())
+                process, self._process = self._process, None
+                time.sleep(LOG_DRAIN_SECONDS)
+                _close_pipes(process)
+                raise RecorderError(failure_message("ffmpeg stopped immediately", self.log_text()))
             time.sleep(0.05)
 
     def log_text(self) -> str:
@@ -103,7 +134,8 @@ class Recorder:
         self._ask_to_quit(process)
         mkv, mp4 = self._stem + ".mkv", self._stem + ".mp4"
         if not os.path.isfile(mkv) or os.path.getsize(mkv) == 0:
-            raise RecorderError("no video was written:\n" + self.log_text())
+            _discard(mkv)
+            raise RecorderError(failure_message("no video was written", self.log_text()))
         return self._remux(mkv, mp4)
 
     def _ask_to_quit(self, process: subprocess.Popen) -> None:
@@ -115,23 +147,26 @@ class Recorder:
             process.kill()
             process.wait()
         finally:
-            for pipe in (process.stdin, process.stderr):
-                if pipe and not pipe.closed:
-                    pipe.close()
+            _close_pipes(process)
 
     def _remux(self, mkv: str, mp4: str) -> str:
+        """Convert to MP4; on any failure keep the MKV, which is complete and playable."""
+        if not self._run_remux(mkv, mp4):
+            _discard(mp4)
+            return mkv
+        _discard(mkv)
+        return mp4
+
+    def _run_remux(self, mkv: str, mp4: str) -> bool:
         command = build_remux_command(self._ffmpeg, mkv, mp4)
         try:
             run = subprocess.run(
                 command, capture_output=True, timeout=REMUX_TIMEOUT_SECONDS,
                 creationflags=CREATE_NO_WINDOW, check=False,
             )  # fmt: skip
-        except subprocess.TimeoutExpired:
-            return mkv
-        if run.returncode != 0 or not os.path.isfile(mp4):
-            return mkv
-        os.remove(mkv)
-        return mp4
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return run.returncode == 0 and os.path.isfile(mp4)
 
 
 def render_preview(ffmpeg: str, config: RecordingConfig, output_png: str, backend: InputBackend | None = None) -> None:
@@ -144,5 +179,7 @@ def render_preview(ffmpeg: str, config: RecordingConfig, output_png: str, backen
         )  # fmt: skip
     except subprocess.TimeoutExpired as error:
         raise RecorderError("preview timed out") from error
+    except OSError as error:
+        raise RecorderError(f"could not start ffmpeg ({ffmpeg}): {error}") from error
     if run.returncode != 0 or not os.path.isfile(output_png):
         raise RecorderError("preview failed:\n" + run.stderr[-800:])

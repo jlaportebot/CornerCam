@@ -47,15 +47,22 @@ class Settings:
             return Corner.BOTTOM_RIGHT
 
 
+def _usable_values(raw: object) -> dict:
+    """Only the known keys whose value has the expected type (the file may be hand edited)."""
+    if not isinstance(raw, dict):
+        return {}
+    types = {item.name: type(item.default) for item in fields(Settings)}
+    return {key: value for key, value in raw.items() if type(value) is types.get(key)}
+
+
 def load_settings(path: str | None = None) -> Settings:
     path = path or settings_path()
     try:
         with open(path, encoding="utf-8") as handle:
             raw = json.load(handle)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return Settings(output_dir=default_output_dir())
-    known = {item.name for item in fields(Settings)}
-    settings = Settings(**{key: value for key, value in raw.items() if key in known})
+    settings = Settings(**_usable_values(raw))
     settings.output_dir = settings.output_dir or default_output_dir()
     return settings
 
