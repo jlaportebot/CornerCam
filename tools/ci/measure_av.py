@@ -22,6 +22,8 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 
+from calibrate_av import calibrate  # noqa: E402
+
 from cornercam.devices import default_screen, list_av_devices, screen_choices  # noqa: E402
 from cornercam.ffmpeg_cmd import build_record_command  # noqa: E402
 from cornercam.model import RecordingConfig  # noqa: E402
@@ -39,20 +41,32 @@ CAMERA_FLASH = (370, 205, 95, 20)
 SAMPLE_RATE = 8000
 WINDOW = SAMPLE_RATE // 100
 MAX_FREEZE, MIN_UNIQUE_RATIO, MAX_OFFSET_MS = 4, 0.85, 100
-# name: (screen queue, clock sync, camera mode, camera)
+# name: (screen queue, alignment, camera mode, camera); alignment is None, "isync" or "clock"
 VARIANTS = {
-    "before-nocam": (False, False, False, False),
-    "before-cam": (False, False, False, True),
-    "queue-only": (True, False, False, True),
-    "sync-only": (False, True, False, True),
-    "nosync-cam": (True, False, True, True),
-    "after-nocam": (True, True, True, False),
-    "after-cam": (True, True, True, True),
+    "before-nocam": (False, None, False, False),
+    "before-cam": (False, None, False, True),
+    "isync-cam": (True, "isync", True, True),
+    "clock-nocam": (True, "clock", True, False),
+    "clock-cam": (True, "clock", True, True),
 }
 
 
-def command_for(ffmpeg: str, config: RecordingConfig, path: str, queue: bool, sync: bool) -> list[str]:
-    command = build_record_command(ffmpeg, config, path, sync=sync)
+def align_on_wall_clock(command: list[str]) -> None:
+    """Keep the devices' wall-clock stamps and subtract one shared origin in the filters."""
+    origin = f"{time.time():.3f}"
+    command.insert(command.index("-y") + 1, "-copyts")
+    at = command.index("-filter_complex") + 1
+    graph = command[at].replace("[0:v]", f"[0:v]setpts=PTS-{origin}/TB,")
+    command[at] = graph.replace("[1:v]", f"[1:v]setpts=PTS-{origin}/TB,")
+    if "-af" in command:
+        audio = command.index("-af") + 1
+        command[audio] = f"asetpts=PTS-{origin}/TB,{command[audio]}"
+
+
+def command_for(ffmpeg: str, config: RecordingConfig, path: str, queue: bool, align: str | None) -> list[str]:
+    command = build_record_command(ffmpeg, config, path, sync=align == "isync")
+    if align == "clock":
+        align_on_wall_clock(command)
     command[command.index("-loglevel") + 1] = "info"
     if not queue:
         first = command.index("-thread_queue_size")
@@ -118,6 +132,7 @@ def analyse(ffmpeg: str, path: str, with_camera: bool) -> dict:
     size = WIDTH * HEIGHT
     frames = [raw[i : i + size] for i in range(0, len(raw), size)]
     screen = flashes(frames, SCREEN_FLASH)
+    print("    flashes", [round(t, 2) for t in screen[:5]], "beeps", [round(t, 2) for t in beeps(ffmpeg, path)[:5]])
     unique, freeze = smoothness(frames, SCREEN_BAR)
     result = {"unique/s": unique, "freeze": freeze, "audio_ms": offset_ms(screen, beeps(ffmpeg, path))}
     if with_camera:
@@ -139,17 +154,17 @@ def base_config(ffmpeg: str) -> RecordingConfig:
 
 
 def run_variant(ffmpeg: str, checked: RecordingConfig, name: str, folder: str) -> dict:
-    queue, sync, mode, camera = VARIANTS[name]
+    queue, align, mode, camera = VARIANTS[name]
     config = dataclasses.replace(checked, camera=checked.camera if camera else None, camera_mode=checked.camera_mode if mode else None)
     path = os.path.join(folder, f"{name}.mkv")
-    log = record(command_for(ffmpeg, config, path, queue, sync))
+    log = record(command_for(ffmpeg, config, path, queue, align))
     result = analyse(ffmpeg, path, camera)
     print(f"{name:13} {result}  input start times: {re.findall(r'start: ([0-9.]+)', log)}", flush=True)
     return result
 
 
 def misses(results: dict) -> list[str]:
-    cam, plain = results["after-cam"], results["after-nocam"]
+    cam, plain = results["clock-cam"], results["clock-nocam"]
     checks = {
         "longest freeze": cam["freeze"] <= MAX_FREEZE,
         "unique frames": cam["unique/s"] >= MIN_UNIQUE_RATIO * plain["unique/s"],
@@ -168,6 +183,7 @@ def main(ffmpeg: str) -> int:
         time.sleep(4)
         checked = base_config(ffmpeg)
         print(f"camera mode: {checked.camera_mode}")
+        print(f"device latencies (ms after the event): {calibrate(ffmpeg, checked)}", flush=True)
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             results = {name: run_variant(ffmpeg, checked, name, folder) for name in VARIANTS}
     finally:
